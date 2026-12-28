@@ -19,6 +19,7 @@ def build():
     for f in ('worker.mjs', 'gpu.mjs', 'shim.js'):
         shutil.copy(WEB / f, OUT)
     shutil.copy(ROOT / 'ribtool/icon.svg', OUT)
+    shutil.copy(ROOT / 'ribtool/og.png', OUT)            # link preview picture, named in the page's head
     (OUT / 'example').mkdir()
     shutil.copy(ROOT / 'examples/example_block.stl', OUT / 'example')
     with zipfile.ZipFile(OUT / 'engine.zip', 'w', zipfile.ZIP_DEFLATED) as z:
