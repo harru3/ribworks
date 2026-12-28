@@ -1,7 +1,7 @@
 """ribengine's solver with the heavy work on the graphics chip (web/gpu.mjs). Only runs inside a browser."""
 import numpy as np
 from pyodide.ffi import JsException, run_sync, to_js
-from ribengine import fem
+from ribengine import fem, homog
 
 LINK = None                                              # set by worker.mjs: makes a gpu.mjs Solver
 STATS = dict(solves=0, steps=0)
@@ -101,3 +101,42 @@ class Elasticity(fem.Elasticity):
             return super().energies(us, w)
         w = np.asarray(w) * self.size ** 2
         return np.frombuffer(run_sync(self.gpu.energies(to_js([float(v) for v in np.pad(w, (0, 4 - len(w)))]))).to_py(), np.float32).astype(float)
+
+
+class Directional(homog.Directional):
+    """The solver for homogenized patterns. Falls back to the slow way if the chip refuses."""
+    _chip = Elasticity._chip
+
+    def __init__(self, shape_e, h, free, levels, **k):
+        super().__init__(shape_e, h, free, levels, **k)
+        self.gpu, self.size = None, None
+        if levels:
+            try:
+                self.gpu = LINK(to_js([list(map(int, s)) for s in self.shapes]), _f32(self.KE), _f32(self.G), _f32(free), _f32(self.basis))
+            except JsException:
+                pass
+
+    def set_E(self, C):                                  # a second try on the slow path
+        super().set_C(C)
+
+    def set_C(self, C):
+        self.C, self.cpu = C, not self.gpu
+        if self.cpu:
+            super().set_C(C)
+        else:
+            run_sync(self.gpu.setE(_f32(C), 1e-7 * float(C[:, 0, 0].max()) * self.h))
+
+    def solve_many(self, fs, u0s=None, tol=1e-3, itmax=300):
+        for again in (False, True):
+            if self.cpu:
+                break
+            try:
+                if again:
+                    run_sync(self.gpu.setE(_f32(self.C), 1e-7 * float(self.C[:, 0, 0].max()) * self.h, True))
+                return self._chip(fs, u0s, tol, itmax)
+            except (RuntimeError, JsException):
+                pass
+        if not self.cpu:                                 # slow but sure
+            super().set_C(self.C)
+            self.cpu = True
+        return super().solve_many(fs, u0s, tol, itmax)

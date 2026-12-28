@@ -7,6 +7,7 @@ import sys
 
 import ribengine  # noqa: F401  (sets thread limits before NumPy loads)
 from ribengine import geometry as geo
+from ribengine import homog
 from ribengine.job import prepare, run_job
 from ribtool import bambu
 
@@ -14,6 +15,15 @@ VOXELS = {'quick': 75_000, 'medium': 130_000, 'fine': 240_000}
 SKIN = 0.9                                              # mm, two walls: the same at every detail, so the designs are comparable
 STEPS = {'quick': 30, 'medium': 40, 'fine': 40}         # more steps were tried (up to 200) and did not help
 REFINE = 16                                             # steps at fine, after a full run at medium
+PATTERN, CLEAN, SPACING = 24, 12, 10                    # homogenization: steps on the map, steps on the real walls, wall spacing in cubes
+
+
+def walls(path, h, goal, out, log, **k):
+    """Homogenization: work out the best wall pattern on cubes twice as big, draw it as real walls, clean those up."""
+    m = path.parent / 'pattern.npz'
+    homog.design(path, 2 * h, m, PATTERN, log, skin_mm=SKIN, **{a: b for a, b in k.items() if a == 'mass_g'})
+    log('pattern ready')
+    return run_job(path, h, CLEAN, goal, out, log=log, skin_mm=SKIN, pattern=str(m), spacing_mm=SPACING * h, skip=0.6, start='pattern', **k)
 
 
 def detail(tris, quality):
@@ -37,6 +47,8 @@ def lightest(path, job, h, folder, say):
     seen = []
 
     def attempt(s, kind, log=lambda t: None, name='search', **k):
+        if kind == 'ribs' and job.get('method') == 'homogenization':
+            return walls(path, h, 'strength', folder / name, log, mass_g=skin + s * (solid - skin), **k)
         r, out = run_job(path, h, 0 if kind == 'shell' else STEPS[job['quality']], 'stiffness' if kind == 'shell' else 'strength', folder / name,
                          log=log, skin_mm=SKIN, start='shell', mass_g=skin + s * (solid - skin), **k)
         return r, out
@@ -77,7 +89,8 @@ def main(folder):
     tris = geo.read_stl(folder / 'part.stl')
     h = detail(tris, job['quality'])
     big = detail(tris, 'medium')
-    twice = job['mode'] == 'stiffness' and job['quality'] == 'fine' and h < big
+    pattern = job.get('method') == 'homogenization'
+    twice = not pattern and job['mode'] == 'stiffness' and job['quality'] == 'fine' and h < big
     say(f'detail {h:g} mm, skin {min(h, SKIN):g} mm' + (f', first at {big:g} mm' if twice else ''))
     at_min = False
     if job['mode'] == 'weight':
@@ -100,13 +113,15 @@ def main(folder):
             _, first = run_job(path, big, STEPS['medium'], 'stiffness', folder / 'first', log=say, skin_mm=SKIN, start=None, compare=False)
             say('refining with smaller cubes')
             steps, more = REFINE, dict(refine=str(first / 'design.npz'), skip=0.6)
-        for goal in (('stiffness',) if job['mode'] == 'stiffness' else (job['mode'], 'strength' if job['mode'] == 'toughness' else 'stiffness', 'shell')):
+        if pattern:
+            tries.append(walls(path, h, job['mode'], folder / 'try_walls', say))
+        for goal in () if pattern else (('stiffness',) if job['mode'] == 'stiffness' else (job['mode'], 'strength' if job['mode'] == 'toughness' else 'stiffness', 'shell')):
             tries.append(run_job(path, h, 0 if goal == 'shell' else steps, 'stiffness' if goal == 'shell' else goal, folder / f'try_{goal}',
                                  log=say, skin_mm=SKIN, start=None if goal == 'stiffness' else 'shell', **more))
             say(f"{goal} method: safety factor {tries[-1][0]['safety_factor_uncalibrated']:.1f}")
         r, best = max(tries, key=lambda t: t[0]['crack_energy_mJ' if job['mode'] == 'toughness' else 'safety_factor_uncalibrated'])
         out = pathlib.Path(best).rename(folder / 'out')
-    r.update(mode=job['mode'], sized=job.get('sized', True), fos=float(job['fos']), at_minimum=at_min, volume_mm3=geo.volume(tris))
+    r.update(mode=job['mode'], method=job.get('method', 'simp'), sized=job.get('sized', True), fos=float(job['fos']), at_minimum=at_min, volume_mm3=geo.volume(tris))
     if job.get('printer'):
         say('slicing in Bambu Studio to check the file')
         try:

@@ -11,7 +11,7 @@ const ready = (async () => {
   let why = '';
   try { if (!WebAssembly.Suspending) throw Error('This browser cannot pause Python for the graphics chip.'); chip = await connect(); chip.onuncapturederror = e => console.error(e.error.message); chip.lost.then(() => postMessage({ lost: 1 })); }
   catch (e) { why = e.message; chip = null; }
-  py.globals.set('LINK', chip ? (s, K, G, f) => new Solver(chip, s, K, G, f) : null);
+  py.globals.set('LINK', chip ? (s, K, G, f, b) => new Solver(chip, s, K, G, f, b) : null);
   py.runPython('import sys; sys.path.insert(0, "."); import webapp; webapp.setup(LINK)');
   postMessage({ ready: 1, chip: !!chip, why });
 })().catch(e => postMessage({ broken: String(e) }));

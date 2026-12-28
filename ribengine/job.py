@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import export, fem, geometry as geo, optimize as opt, stresslines, viewer
+from . import export, homog, fem, geometry as geo, optimize as opt, stresslines, viewer
 
 # Typical printed values, NOT measured on your printer. Replace with your own test-coupon results.
 MATERIALS = {
@@ -334,7 +334,12 @@ def run_job(path, voxel=None, iters=None, goal=None, out=None, log=print, **over
              for a, n in enumerate(part.shape)]
         old = z['solid'][np.ix_(*i)]
         x0 = np.where(wall & part, np.maximum(old, least), np.where(core, np.clip(old, 0.02, 0.95), 0.0))
-    rho = opt.run(prob, n_it, goal, log, job.get('ramp', True), x0, job.get('skip'), job.get('update', 'mma'), job.get('move', 0.15)) if n_it else prob.smooth(x0)
+    if job.get('pattern'):                               # a homogenized design: turn its pattern map into real walls here
+        z = np.load(job['pattern'])
+        w = homog.Walls({k: z[k] for k in z.files}, part, org, h, job['spacing_mm'], max(1.25 * h, job.get('skin_mm', 0.9)))
+        rho = np.where(skin, np.clip(np.maximum(w.skin / h, least), 0, 1), w.field())
+        x0 = np.where(skin, rho, np.where(core, np.clip((rho - 0.35) / 0.3, 0.02, 0.95), 0.0))
+    rho = rho if job.get('pattern') and not n_it else opt.run(prob, n_it, goal, log, job.get('ramp', True), x0, job.get('skip'), job.get('update', 'mma'), job.get('move', 0.15)) if n_it else prob.smooth(x0)
     want = rf * part.sum()                              # hit the mass of the smooth mesh, not of the voxels
     n = want
     for _ in range(1 if job.get('ideal') else 4):

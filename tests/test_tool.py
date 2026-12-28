@@ -51,6 +51,12 @@ def test_progress_moves_forward():
     for mode in ('stiffness', 'strength', 'toughness', 'weight'):
         seen = [progress(log[:n], mode)[0] for n in range(1, len(log) + 1)]
         assert seen == sorted(seen) and 0 < seen[0] and seen[-1] < 1
+    log[1:1] = ['  pattern   1/24  x', '  pattern  24/24  x', 'pattern ready']
+    for mode in ('stiffness', 'strength', 'toughness', 'weight'):
+        seen = [progress(log[:n], mode)[0] for n in range(1, len(log) + 1)]
+        assert seen == sorted(seen) and 0 < seen[0] and seen[-1] < 1
+    assert progress(log[:2], 'stiffness')[1] == 'Finding the best pattern, step 1 of 24'
+    del log[1:4]
     assert progress(log[:6], 'stiffness')[1] == 'Growing ribs, step 1 of 16'
 
 

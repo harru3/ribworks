@@ -6,23 +6,24 @@ if(d.safety!==undefined){const f=wait;wait=null;f&&f(d)}else if(d.line!==undefin
 else if(d.lost&&S.state==='running'){S.state='failed';S.error='The graphics chip stopped responding. Try Quick detail.';w.terminate();boot()}
 else if(d.failed){S.state='failed';S.error=d.failed}else if(d.files){files=d.files;learn();S.state='done'}}})};boot();
 /* time left. SEC: seconds each stage took on a Snapdragon laptop, measured 2026-12-27: setup, stress lines, one step, tidy-up, check, comparison, steps */
-const SEC={quick:[2.4,6,.93,2,4,6,30],medium:[3.8,8.5,1.35,3.4,6,8.5,40],fine:[7,15,2.5,6.3,11,16,40]};let ready=0;
+const SEC={quick:[2.4,6,.93,2,4,6,30,.6],medium:[3.8,8.5,1.35,3.4,6,8.5,40,1],fine:[7,15,2.5,6.3,11,16,40,2]};let ready=0;
 const key=()=>'ribworks-speed-'+(window.ribGPU&&ribGPU.chip?'gpu':'cpu'),saved=()=>{try{return+localStorage[key()]||0}catch{return 0}};
 const twice=()=>/, first at/.test(lines[0]||'');
-const marks=(kind,compare,q=job.quality)=>{const[s,p,i,f,c,m,N]=SEC[q],n=kind==='refine'?16:N,a=[0,s];if(kind==='shell')a.push(s+1);else{for(let k=1;k<=n;k++)a.push(s+(kind==='lines'?p:0)+k*i);a.push(a.at(-1)+f)}a.push(a.at(-1)+c);if(compare)a.push(a.at(-1)+m);return a};
-const pace=()=>{let past=0,from=0;const ends=l=>/^(search \d|refining|\w+ method: safety)/.test(l),found=lines.filter(ends);lines.forEach((l,i)=>{if(ends(l))from=i+1});let todo;
+const marks=(kind,compare,q=job.quality)=>{const[s,p,i,f,c,m,N,w]=SEC[q],n=kind==='refine'?16:kind==='clean'?12:N,a=[0,s];if(kind==='pattern'){for(let k=1;k<=24;k++)a.push(s+w*k);return a}if(kind==='shell')a.push(s+1);else{for(let k=1;k<=n;k++)a.push(s+(kind==='lines'?p:0)+k*i);a.push(a.at(-1)+f)}a.push(a.at(-1)+c);if(compare)a.push(a.at(-1)+m);return a};
+const pace=()=>{let past=0,from=0;const ends=l=>/^(search \d|refining|pattern ready|\w+ method: safety)/.test(l),found=lines.filter(ends),H=job.method==='homogenization',ribs=H?[['pattern',false],['clean',true]]:null;lines.forEach((l,i)=>{if(ends(l))from=i+1});let todo;
 if(mode==='weight'){const sr=found.map(l=>[/: shell/.test(l)?'shell':'ribs',+l.split('factor of ')[1]>=job.fos]),r=sr.filter(x=>x[0]==='ribs'),first=sr[0]&&sr[0][1],settled=lines.slice(from).some(l=>l.startsWith('part '));
 todo=sr.map(x=>[x[0],false]);if(!settled&&!first){if(!r.length)for(let i=sr.length;i<Math.max(7,sr.length+1);i++)todo.push(['shell',false]);if(!r.length)todo.push(['ribs',false]);if(!r.length||(r.at(-1)[1]&&r.length<3))todo.push(['ribs',false])}
-todo.push([first||(settled&&!r.some(x=>x[1]))?'shell':'ribs',true])}else if(twice())todo=[['lines',false,'medium'],['refine',true]];else todo={stiffness:['lines'],strength:['ribs','lines','shell'],toughness:['ribs','ribs','shell']}[mode].map(k=>[k,true]);
+const end=first||(settled&&!r.some(x=>x[1]))?'shell':'ribs';todo.push(...(H&&end==='ribs'?ribs:[[end,true]]))}else if(H)todo=ribs;else if(twice())todo=[['lines',false,'medium'],['refine',true]];else todo={stiffness:['lines'],strength:['ribs','lines','shell'],toughness:['ribs','ribs','shell']}[mode].map(k=>[k,true]);
 todo=todo.map(x=>marks(...x));const k=found.length;for(const a of todo.slice(0,k))past+=a.at(-1);const m=todo[k]||[0];let j=0,last=k?from-1:-1;const chk=m.length-(todo[k]&&(mode!=='weight'||k===todo.length-1)?3:2);
-lines.slice(from).forEach((l,i)=>{const s=l.match(/^\s*step\s+(\d+)\//),n=l.startsWith('growing')?1:s?1+ +s[1]:l.startsWith('checking')?chk:l.startsWith('comparing')?chk+1:0;if(n>j){j=n;last=from+i}});
+lines.slice(from).forEach((l,i)=>{const s=l.match(/^\s*(?:step|pattern)\s+(\d+)\//),n=l.startsWith('growing')?1:s?1+ +s[1]:l.startsWith('checking')?chk:l.startsWith('comparing')?chk+1:0;if(n>j){j=n;last=from+i}});
 return{past:past+m[j],next:(m[j+1]??m[j])-m[j],left:todo.slice(k).reduce((t,a)=>t+a.at(-1),0)-m[j],took:last<0?0:(at[last]-Math.max(start,ready))/1000,when:last<0?Math.max(start,ready):at[last]}};
 const speed=p=>{const s=saved()||(ribGPU.chip?1:0);return s?(s*15+p.took)/(15+p.past):p.past>5?p.took/p.past:0};
 const left=()=>{if(!up)return;const p=pace(),k=speed(p);if(k)return Math.max(k*p.left-(Date.now()-p.when)/1000,k*(p.left-.9*p.next))};
 const learn=()=>{const p=pace();if(p.past>5)try{localStorage[key()]=Math.min(100,Math.max(.05,p.took/p.past))}catch{}};
 /* same rules as progress() in server.py */
 const progress=()=>{const n=lines.filter(l=>l.startsWith('search ')).length,a=lines.map(l=>l.startsWith('part ')).lastIndexOf(true);let lo=.2,hi=.95,share=0,text=up?'Setting up':'Loading the engine (first time only)';
-if(mode==='weight'){lo=.4;if(a<0)return[.2+.018*Math.min(n,10),up?`Trying different weights, number ${n+1}`:text]}else{const k=lines.filter(l=>/^\w+ method: safety/.test(l)).length,N=mode==='strength'||mode==='toughness'?3:1;if(twice()){const r=lines.some(l=>l.startsWith('refining'));lo=r?.5:.2;hi=r?.95:.6}else{lo=.2+.75*k/N;hi=.2+.75*Math.min(k+1,N)/N}}
+const pt=lines.filter(l=>l.startsWith('  pattern'));if(pt.length&&!lines.includes('pattern ready')){const m=pt.at(-1).match(/(\d+)\/(\d+)/),b=mode==='weight'?.38:.2;return[b+(.4-b)*m[1]/m[2],`Finding the best pattern, step ${m[1]} of ${m[2]}`]}
+if(mode==='weight'){lo=.4;if(a<0)return[.2+.018*Math.min(n,10),up?`Trying different weights, number ${n+1}`:text]}else{const k=lines.filter(l=>/^\w+ method: safety/.test(l)).length,N=mode==='strength'||mode==='toughness'?3:1;if(pt.length)lo=.4;else if(twice()){const r=lines.some(l=>l.startsWith('refining'));lo=r?.5:.2;hi=r?.95:.6}else{lo=.2+.75*k/N;hi=.2+.75*Math.min(k+1,N)/N}}
 for(const l of lines.slice(Math.max(a,0))){const m=l.match(/^\s*step\s+(\d+)\/(\d+)/);if(l.startsWith('growing'))[share,text]=[.07,'Finding the load paths'];else if(m)[share,text]=[.25+.5*m[1]/m[2],`Growing ribs, step ${m[1]} of ${m[2]}`];
 else if(l.startsWith('checking'))[share,text]=[.77,'Testing the finished ribs'];else if(l.startsWith('comparing'))[share,text]=[.87,'Comparing with a thicker shell']}return[lo+(hi-lo)*share,text]};
 window.fetch=async(u,o)=>{if(typeof u!=='string'||u[0]!=='/')return real(u,o);const p=u.split('?')[0];

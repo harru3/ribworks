@@ -15,10 +15,10 @@ import json, pathlib, shutil
 
 
 def setup(link):
-    from ribengine import job
+    from ribengine import homog, job
     if link:
         import gpu
-        gpu.LINK, job.SOLVER = link, gpu.Elasticity
+        gpu.LINK, job.SOLVER, homog.SOLVER = link, gpu.Elasticity, gpu.Directional
 
 
 def orient(request):

@@ -18,7 +18,9 @@ export async function connect() {
 }
 
 export class Solver {
-  constructor(d, shapes, KE, G, free) {
+  // basis: set for a material with a direction. Every cube then has its own stiffness matrix, built from its 36 numbers C (setC).
+  constructor(d, shapes, KE, G, free, basis) {
+    this.full = !!basis; if (basis) { this.basis = null; this.bs = basis; }
     this.d = d; this.L = shapes.length - 1; this.shapes = shapes; this.pipes = new Map();
     const M = shapes.map(s => (s[0] + 1) * (s[1] + 1) * (s[2] + 1)), ne = shapes.map(s => s[0] * s[1] * s[2]);
     this.M = M; this.ne = ne; this.n = 3 * M[this.L];
@@ -27,7 +29,8 @@ export class Solver {
     this.zero = this.buf(3 * Math.max(...M) * S);
     this.lv = shapes.map((s, l) => ({
       u: d.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }), p: new ArrayBuffer(48),
-      x: this.buf(3 * M[l] * S), r: this.buf(3 * M[l] * S), t: l < this.L ? this.buf(3 * M[l] * S) : null, D: this.buf(3 * M[l] * 4), K: l ? this.buf(ne[l] * 2304) : null }));
+      x: this.buf(3 * M[l] * S), r: this.buf(3 * M[l] * S), t: l < this.L ? this.buf(3 * M[l] * S) : null, D: this.buf(3 * M[l] * 4), K: l || this.full ? this.buf(ne[l] * 2304) : null }));
+    if (this.full) { this.basis = this.buf(this.bs); this.C = this.buf(ne[0] * 144); }
     this.lv.forEach((v, l) => { new Int32Array(v.p).set([...shapes[l], M[l], ...(shapes[l + 1] || [1, 1, 1]), M[l + 1] || 1]); });
     for (const k of ['X', 'P', 'AP', 'old', 'F']) this[k] = this.buf(3 * M[0] * S);
     this.part = this.buf(2 * Math.ceil(3 * M[0] / 1024) * S); this.sc = this.buf(8 * S); this.en = this.buf(ne[0] * 4); this.W = this.buf(S);
@@ -53,11 +56,12 @@ export class Solver {
   build() {
     const v4 = 'array<vec4f>', f = 'array<f32>', V = this.lv, me = this;
     // A x at one node, for level l
-    const Ax = l => l ? `fn Ax(p:vec3i)->mat3x4f{var o=mat3x4f();let M=q.N.w;for(var c=0;c<8;c++){let e=p-co(c);if(any(e<vec3i(0))||any(e>=q.N.xyz)){continue;}let b=el(e)*576+c*72;
+    const own = l => l || me.full;                       // cubes of this level have their own matrix
+    const Ax = l => own(l) ? `fn Ax(p:vec3i)->mat3x4f{var o=mat3x4f();let M=q.N.w;for(var c=0;c<8;c++){let e=p-co(c);if(any(e<vec3i(0))||any(e>=q.N.xyz)){continue;}let b=el(e)*576+c*72;
 for(var a=0;a<8;a++){let n=nd(e+co(a));let u0=x[n];let u1=x[n+M];let u2=x[n+2*M];for(var i=0;i<3;i++){let k=b+i*24+3*a;o[i]+=K[k]*u0+K[k+1]*u1+K[k+2]*u2;}}}return o;}`
       : `fn Ax(p:vec3i)->mat3x4f{var o=mat3x4f();let M=q.N.w;for(var c=0;c<8;c++){let e=p-co(c);if(any(e<vec3i(0))||any(e>=q.N.xyz)){continue;}let m=E[el(e)];if(m==0){continue;}var s=mat3x4f();
 for(var a=0;a<8;a++){let n=nd(e+co(a));let u0=x[n];let u1=x[n+M];let u2=x[n+2*M];for(var i=0;i<3;i++){let k=c*72+i*24+3*a;s[i]+=K[k]*u0+K[k+1]*u1+K[k+2]*u2;}}o+=m*s;}return o;}`;
-    const A = (l, x) => l ? { K: [`${RO} K:${f}`, V[l].K], x: [`${RO} x:${v4}`, x] } : { K: [`${RO} K:${f}`, me.KE], E: [`${RO} E:${f}`, me.E], fr: [`${RO} fr:${f}`, me.free], x: [`${RO} x:${v4}`, x] };
+    const A = (l, x) => l ? { K: [`${RO} K:${f}`, V[l].K], x: [`${RO} x:${v4}`, x] } : { K: [`${RO} K:${f}`, me.full ? V[0].K : me.KE], ...(me.full ? {} : { E: [`${RO} E:${f}`, me.E] }), fr: [`${RO} fr:${f}`, me.free], x: [`${RO} x:${v4}`, x] };
     const mask = l => l ? '' : '*fr[j]';
     // t = r - A x
     const resid = (l, x, r, t) => me.op(Ax(l) + me.MAIN() + `let M=q.N.w;if(id>=M){return;}let o=Ax(at(id));for(var i=0;i<3;i++){let j=id+i*M;t[j]=r[j]-o[i]${mask(l)};}}`, { ...A(l, x), r: [`${RO} r:${v4}`, r], t: [`${RW} t:${v4}`, t] }, me.M[l], V[l].u);
@@ -81,19 +85,22 @@ for(var c=0;c<3;c++){let j=id+c*M;x[j]+=w*s[c]${mask(l)};}}`, { e: [`${RO} e:${v
     this.cyc = [...down, this.coarse, ...up];
     // stiffness of the coarser grids and the smoothers' diagonals
     this.mk = [];
-    this.mk.push(this.op(this.MAIN() + `let ne=q.N.x*q.N.y*q.N.z*576;if(id>=ne){return;}let e=id/576;let k=id%576;let p=vec3i(e/(q.N.y*q.N.z),(e/q.N.z)%q.N.y,e%q.N.z);let f=2*q.N.xyz;var s=0.;
+    if (this.full) this.mk.push(this.op(this.MAIN() + `let ne=q.N.x*q.N.y*q.N.z*576;if(id>=ne){return;}let e=id/576;let k=id%576;let M=q.N.w;let p=vec3i(e/(q.N.y*q.N.z),(e/q.N.z)%q.N.y,e%q.N.z);let i=k/24;let j=k%24;
+var s=0.;for(var a=0;a<36;a++){s+=C[e*36+a]*B[a*576+k];}K[id]=s*fr[nd(p+co(i/3))+(i%3)*M]*fr[nd(p+co(j/3))+(j%3)*M];}`,
+      { C: [`${RO} C:${f}`, this.C], B: [`${RO} B:${f}`, this.basis], fr: [`${RO} fr:${f}`, this.free], K: [`${RW} K:${f}`, V[0].K] }, this.ne[0] * 576, V[0].u));
+    else this.mk.push(this.op(this.MAIN() + `let ne=q.N.x*q.N.y*q.N.z*576;if(id>=ne){return;}let e=id/576;let k=id%576;let p=vec3i(e/(q.N.y*q.N.z),(e/q.N.z)%q.N.y,e%q.N.z);let f=2*q.N.xyz;var s=0.;
 for(var c=0;c<8;c++){let g=2*p+co(c);s+=E[(g.x*f.y+g.y)*f.z+g.z]*G[c*576+k];}K[id]=s;}`, { E: [`${RO} E:${f}`, this.E], G: [`${RO} G:${f}`, this.G], K: [`${RW} K:${f}`, V[1].K] }, this.ne[1] * 576, V[1].u));
     if (this.bc) this.mk.push(this.op(this.MAIN() + `let n=i32(arrayLength(&I))/3;if(id>=n*576){return;}let g=id/576;let k=id%576;var s=0.;for(var i=I[3*g+1];i<I[3*g+2];i++){s+=E[J[i]]*B[i*576+k];}K[I[3*g]*576+k]+=s;_=q.w.x;}`,
       { I: [`${RO} I:array<i32>`, this.bc.I], J: [`${RO} J:array<i32>`, this.bc.J], B: [`${RO} B:${f}`, this.bc.B], E: [`${RO} E:${f}`, this.E], K: [`${RW} K:${f}`, V[1].K] }, this.bc.n * 576, V[1].u));
-    for (let l = 2; l <= this.L; l++) this.mk.push(this.op(`fn sh(c:vec3i,p:vec3i,a:vec3i)->f32{let x=vec3f(c+p)*.5;let w=select(1.-x,x,a==vec3i(1));return w.x*w.y*w.z;}
+    for (let l = this.full ? 1 : 2; l <= this.L; l++) this.mk.push(this.op(`fn sh(c:vec3i,p:vec3i,a:vec3i)->f32{let x=vec3f(c+p)*.5;let w=select(1.-x,x,a==vec3i(1));return w.x*w.y*w.z;}
 var<private> T:array<f32,576>;` + this.MAIN(1) + `let nx=q.N;if(id>=nx.x*nx.y*nx.z){return;}let p=vec3i(id/(nx.y*nx.z),(id/nx.z)%nx.y,id%nx.z);let f=2*nx.xyz;var o:array<f32,576>;
 for(var c=0;c<8;c++){let cc=co(c);let g=2*p+cc;let b=((g.x*f.y+g.y)*f.z+g.z)*576;
 for(var r=0;r<24;r++){for(var a=0;a<8;a++){var s=vec3f(0);for(var m=0;m<8;m++){let w=sh(cc,co(m),co(a));if(w==0){continue;}let k=b+r*24+3*m;s+=w*vec3f(F[k],F[k+1],F[k+2]);}T[r*24+3*a]=s.x;T[r*24+3*a+1]=s.y;T[r*24+3*a+2]=s.z;}}
 for(var a=0;a<8;a++){for(var m=0;m<8;m++){let w=sh(cc,co(m),co(a));if(w==0){continue;}for(var i=0;i<3;i++){for(var j=0;j<24;j++){o[(3*a+i)*24+j]+=w*T[(3*m+i)*24+j];}}}}}
 for(var k=0;k<576;k++){K[id*576+k]=o[k];}}`, { F: [`${RO} F:${f}`, V[l - 1].K], K: [`${RW} K:${f}`, V[l].K] }, this.ne[l], V[l].u, 1));
     for (let l = 0; l < this.L; l++) this.mk.push(this.op(this.MAIN() + `let M=q.N.w;if(id>=M){return;}let p=at(id);var d=vec3f(0);for(var c=0;c<8;c++){let e=p-co(c);if(any(e<vec3i(0))||any(e>=q.N.xyz)){continue;}
-let b=${l ? 'el(e)*576+' : ''}c*75;d+=${l ? '' : 'E[el(e)]*'}vec3f(K[b],K[b+25],K[b+50]);}for(var i=0;i<3;i++){let j=id+i*M;let v=d[i]${mask(l)};D[j]=select(0.,1./v,v>q.w.z);}}`,
-      { K: [`${RO} K:${f}`, l ? V[l].K : this.KE], ...(l ? {} : { E: [`${RO} E:${f}`, this.E], fr: [`${RO} fr:${f}`, this.free] }), D: [`${RW} D:${f}`, V[l].D] }, this.M[l], V[l].u));
+let b=${own(l) ? 'el(e)*576+' : ''}c*75;d+=${own(l) ? '' : 'E[el(e)]*'}vec3f(K[b],K[b+25],K[b+50]);}for(var i=0;i<3;i++){let j=id+i*M;let v=d[i]${mask(l)};D[j]=select(0.,1./v,v>q.w.z);}}`,
+      { K: [`${RO} K:${f}`, own(l) ? V[l].K : this.KE], ...(l ? {} : { ...(this.full ? {} : { E: [`${RO} E:${f}`, this.E] }), fr: [`${RO} fr:${f}`, this.free] }), D: [`${RW} D:${f}`, V[l].D] }, this.M[l], V[l].u));
     // largest eigenvalue of D A, by repeated application
     this.pow = [];
     for (let l = 0; l < this.L; l++) this.pow.push([resid(l, V[l].x, this.zero, V[l].t), this.op(this.MAIN() + `if(id>=3*q.N.w){return;}x[id]=-D[id]*t[id];}`, { x: [`${RW} x:${v4}`, V[l].x], D: [`${RO} D:${f}`, V[l].D], t: [`${RO} t:${v4}`, V[l].t] }, 3 * this.M[l], V[l].u)]);
@@ -134,7 +141,7 @@ if(i==k.x){v=select(a[i*n+j]*p,p,j==k.x);}else if(j==k.x){v=-a[i*n+j]*p;}else{v=
   }
   uni(l, w) { new Float32Array(this.lv[l].p, 32, 4).set(w); this.d.queue.writeBuffer(this.lv[l].u, 0, this.lv[l].p); }
   async setE(E, tiny, careful = false) {
-    const q = this.d.queue; q.writeBuffer(this.E, 0, E); this.tiny = tiny;
+    const q = this.d.queue; q.writeBuffer(this.full ? this.C : this.E, 0, E); this.tiny = tiny;
     if (this.first) { this.lv.forEach((_, l) => this.uni(l, [0, 0, tiny, 1])); this.build(); }
     this.run(this.mk);
     const fresh = this.first || careful;

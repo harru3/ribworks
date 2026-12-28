@@ -38,10 +38,17 @@ def progress(lines, mode):
     searches = sum(l.startswith('search ') for l in lines)
     start = max([i for i, l in enumerate(lines) if l.startswith('part ')], default=None)
     lo, hi = 0.20, 0.95                                  # the slice of the bar that belongs to the current rib run
+    k = [l for l in lines if l.startswith('  pattern')]
     if mode == 'weight':
         lo = 0.40
-        if start is None:
+        if start is None and not k:
             return 0.20 + 0.018 * min(searches, 10), f'Trying different weights, number {searches + 1}'
+    if k:
+        if 'pattern ready' not in lines:
+            n, m = map(int, re.match(r'\s*pattern\s+(\d+)/(\d+)', k[-1]).groups())
+            a = 0.38 if mode == 'weight' else 0.20       # lightest has already searched by now
+            return a + (0.40 - a) * n / m, f'Finding the best pattern, step {n} of {m}'
+        lo = 0.40
     elif mode in ('strength', 'toughness'):
         n = sum(bool(re.match(r'\w+ method: safety', l)) for l in lines)
         lo, hi = 0.20 + 0.25 * min(n, 2), 0.45 + 0.25 * min(n, 2)
