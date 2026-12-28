@@ -1,4 +1,5 @@
 // Web version: answers the page's requests here instead of a server on the PC.
+window.ribGPU=null; // not known yet; {chip:true|false} once the engine is up
 (()=>{const real=window.fetch.bind(window),S={state:'idle'};let w,ok,start,lines=[],files={},part=null,name='part',mode='',up=false,at=[],job={},wait=null;
 const J=(o,c=200)=>new Response(JSON.stringify(o),{status:c,headers:{'Content-Type':'application/json'}});
 const boot=()=>{up=false;w=new Worker('worker.mjs',{type:'module'});ok=new Promise(r=>{w.onmessage=e=>{const d=e.data;
@@ -7,7 +8,7 @@ else if(d.lost&&S.state==='running'){S.state='failed';S.error='The graphics chip
 else if(d.failed){S.state='failed';S.error=d.failed}else if(d.files){files=d.files;learn();S.state='done'}}})};boot();
 /* time left. SEC: seconds each stage took on a Snapdragon laptop, measured 2026-12-27: setup, stress lines, one step, tidy-up, check, comparison, steps */
 const SEC={quick:[2.4,6,.93,2,4,6,30],medium:[3.8,8.5,1.35,3.4,6,8.5,40],fine:[7,15,2.5,6.3,11,16,40]};let ready=0;
-const key=()=>'ribworks-speed-'+(window.ribGPU&&ribGPU.chip?'gpu':'cpu'),saved=()=>{try{return+localStorage[key()]||0}catch{return 0}};
+const key=()=>'ribworks-speed-'+(window.ribGPU?.chip?'gpu':'cpu'),saved=()=>{try{return+localStorage[key()]||0}catch{return 0}};
 const twice=()=>/, first at/.test(lines[0]||'');
 const marks=(kind,compare,q=job.quality)=>{const[s,p,i,f,c,m,N]=SEC[q],n=kind==='refine'?16:N,a=[0,s];if(kind==='shell')a.push(s+1);else{for(let k=1;k<=n;k++)a.push(s+(kind==='lines'?p:0)+k*i);a.push(a.at(-1)+f)}a.push(a.at(-1)+c);if(compare)a.push(a.at(-1)+m);return a};
 const pace=()=>{let past=0,from=0;const ends=l=>/^(search \d|refining|\w+ method: safety)/.test(l),found=lines.filter(ends);lines.forEach((l,i)=>{if(ends(l))from=i+1});let todo;
@@ -17,7 +18,7 @@ todo.push([first||(settled&&!r.some(x=>x[1]))?'shell':'ribs',true])}else if(twic
 todo=todo.map(x=>marks(...x));const k=found.length;for(const a of todo.slice(0,k))past+=a.at(-1);const m=todo[k]||[0];let j=0,last=k?from-1:-1;const chk=m.length-(todo[k]&&(mode!=='weight'||k===todo.length-1)?3:2);
 lines.slice(from).forEach((l,i)=>{const s=l.match(/^\s*step\s+(\d+)\//),n=l.startsWith('growing')?1:s?1+ +s[1]:l.startsWith('checking')?chk:l.startsWith('comparing')?chk+1:0;if(n>j){j=n;last=from+i}});
 return{past:past+m[j],next:(m[j+1]??m[j])-m[j],left:todo.slice(k).reduce((t,a)=>t+a.at(-1),0)-m[j],took:last<0?0:(at[last]-Math.max(start,ready))/1000,when:last<0?Math.max(start,ready):at[last]}};
-const speed=p=>{const s=saved()||(ribGPU.chip?1:0);return s?(s*15+p.took)/(15+p.past):p.past>5?p.took/p.past:0};
+const speed=p=>{const s=saved()||(window.ribGPU?.chip?1:0);return s?(s*15+p.took)/(15+p.past):p.past>5?p.took/p.past:0};
 const left=()=>{if(!up)return;const p=pace(),k=speed(p);if(k)return Math.max(k*p.left-(Date.now()-p.when)/1000,k*(p.left-.9*p.next))};
 const learn=()=>{const p=pace();if(p.past>5)try{localStorage[key()]=Math.min(100,Math.max(.05,p.took/p.past))}catch{}};
 /* same rules as progress() in server.py */
