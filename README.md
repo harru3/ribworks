@@ -2,7 +2,7 @@
 
 **https://harru3.github.io/ribworks/**
 
-ribWorks is a 3D printing infill optimization tool that grows structural ribs in a 3D printed part. the outer shell of the part does not change, allowing it to be applied to any design without changes. 
+ribWorks is a 3D printing infill optimization tool that grows structural ribs inside a 3D printed part. the outer shell of the part does not change, allowing it to be applied to any design without changes. 
 
 ribWorks runs in your browser and your part is not uploaded.
 
