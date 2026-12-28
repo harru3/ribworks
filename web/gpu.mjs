@@ -133,12 +133,13 @@ if(i==k.x){v=select(a[i*n+j]*p,p,j==k.x);}else if(j==k.x){v=-a[i*n+j]*p;}else{v=
     await this.read.mapAsync(GPUMapMode.READ, 0, bytes); const a = new Float32Array(this.read.getMappedRange(0, bytes).slice(0)); this.read.unmap(); return a;
   }
   uni(l, w) { new Float32Array(this.lv[l].p, 32, 4).set(w); this.d.queue.writeBuffer(this.lv[l].u, 0, this.lv[l].p); }
-  async setE(E, tiny) {
+  async setE(E, tiny, careful = false) {
     const q = this.d.queue; q.writeBuffer(this.E, 0, E); this.tiny = tiny;
     if (this.first) { this.lv.forEach((_, l) => this.uni(l, [0, 0, tiny, 1])); this.build(); }
     this.run(this.mk);
+    const fresh = this.first || careful;
     // the smoother's safe step follows the design: a value that is too low makes the solver diverge
-    if (this.first) {
+    if (fresh) {
       this.lam = [];
       for (let l = 0; l < this.L; l++) {
         const v = new Float32Array(12 * this.M[l]); let s = 1; for (let i = 0; i < v.length; i++) { s = (s * 16807) % 2147483647; v[i] = s / 1073741823 - 1; }
@@ -146,7 +147,8 @@ if(i==k.x){v=select(a[i*n+j]*p,p,j==k.x);}else if(j==k.x){v=-a[i*n+j]*p;}else{v=
       }
     }
     for (let l = 0; l < this.L; l++) {
-      this.run([this.grow[l][0], ...Array(this.first ? 11 : 5).fill(this.pow[l]).flat(), ...this.grow[l][1], ...this.pow[l], ...this.grow[l][2], this.grow[l][3]]);
+      for (let i = 0; careful && i < 6; i++) this.run([this.grow[l][0], ...Array(7).fill(this.pow[l]).flat(), ...this.grow[l][1], ...this.pow[l], ...this.grow[l][2], this.grow[l][3]]);   // rescaled each time: 32-bit numbers overflow
+      this.run([this.grow[l][0], ...Array(fresh ? 11 : 5).fill(this.pow[l]).flat(), ...this.grow[l][1], ...this.pow[l], ...this.grow[l][2], this.grow[l][3]]);
       const a = await this.get(this.sc, 128); let u = 0, w = 0; for (let i = 0; i < 4; i++) { u += a[24 + i]; w += a[28 + i]; }
       const lam = this.lam[l] = 1.15 * Math.sqrt(w / u), th = lam * 7 / 12, de = lam * 5 / 12;
       this.uni(l, [1 / (th + de * Math.cos(Math.PI / 4)), 1 / (th + de * Math.cos(3 * Math.PI / 4)), tiny, 1]);

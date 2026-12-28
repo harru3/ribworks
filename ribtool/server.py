@@ -37,14 +37,14 @@ def progress(lines, mode):
     """(share done, what is happening), read from the runner's log."""
     searches = sum(l.startswith('search ') for l in lines)
     start = max([i for i, l in enumerate(lines) if l.startswith('part ')], default=None)
-    lo, hi = 0.02, 0.95                                  # the slice of the bar that belongs to the current rib run
+    lo, hi = 0.20, 0.95                                  # the slice of the bar that belongs to the current rib run
     if mode == 'weight':
         lo = 0.40
         if start is None:
-            return 0.02 + 0.036 * min(searches, 10), f'Trying different weights, number {searches + 1}'
+            return 0.20 + 0.018 * min(searches, 10), f'Trying different weights, number {searches + 1}'
     elif mode in ('strength', 'toughness'):
         n = sum(bool(re.match(r'\w+ method: safety', l)) for l in lines)
-        lo, hi = 0.02 + 0.31 * min(n, 2), 0.33 + 0.31 * min(n, 2)
+        lo, hi = 0.20 + 0.25 * min(n, 2), 0.45 + 0.25 * min(n, 2)
     if any(l.startswith('slicing') for l in lines):
         return 0.95, 'Checking the file in Bambu Studio'
     share, text = 0.0, 'Setting up'

@@ -1,6 +1,6 @@
 """ribengine's solver with the heavy work on the graphics chip (web/gpu.mjs). Only runs inside a browser."""
 import numpy as np
-from pyodide.ffi import run_sync, to_js
+from pyodide.ffi import JsException, run_sync, to_js
 from ribengine import fem
 
 LINK = None                                              # set by worker.mjs: makes a gpu.mjs Solver
@@ -20,7 +20,7 @@ class Elasticity(fem.Elasticity):
     def set_E(self, E):
         if not self.gpu:
             return super().set_E(E)
-        self.E64 = E.reshape(-1).astype(float)
+        self.E64, self.cpu = E.reshape(-1).astype(float), False
         if not self.ready:                               # elements next to fixed nodes need their own coarse stiffness
             self.ready = True
             near = self.E64[self.bc_el] > 0
@@ -40,8 +40,20 @@ class Elasticity(fem.Elasticity):
     def solve_many(self, fs, u0s=None, tol=1e-5, itmax=200):
         if not self.gpu:
             return super().solve_many(fs, u0s, tol, itmax)
-        if tol > 2e-4:
-            return self._chip(fs, u0s, tol, itmax)
+        for again in (False, True):
+            if again:                                    # the smoother's step was too bold for this design: measure it again from scratch
+                run_sync(self.gpu.setE(_f32(self.E64), 1e-7 * float(self.E64.max() * self.KE64[0, 0]), True))
+            try:
+                return self._chip(fs, u0s, tol, itmax) if tol > 2e-4 else self._refine(fs, u0s, tol)
+            except (RuntimeError, JsException):
+                pass
+        if not self.cpu:                                 # slow but sure
+            super().set_E(self.E64)
+            self.cpu = True
+        self.size = None
+        return super().solve_many(fs, u0s, tol, itmax)
+
+    def _refine(self, fs, u0s, tol):
         # final checks: the chip rounds to 7 digits, so the error is measured in double precision and solved for again
         fs = [f * self.free64 for f in fs]
         us, was = self._chip(fs, u0s, 1e-3, 100, False), np.inf
