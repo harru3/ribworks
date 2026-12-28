@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs>
+<path id="p0" d="M.2 .93C.13 .93 .14 .89 .2 .875C.42 .82 .68 .78 .85 .67C.9 .64 .93 .66 .93 .71V.87Q.93 .93 .87 .93z"/><clipPath id="c0"><use href="#p0" transform="matrix(29 -18 -29 -18 32 39)"/></clipPath>
+<path id="p1" d="M.07 .7V.36C.07 .28 .12 .27 .18 .31C.31 .4 .42 .46 .53 .52C.59 .56 .59 .61 .52 .635C.42 .67 .34 .7 .25 .715C.19 .73 .17 .77 .12 .77C.08 .77 .07 .75 .07 .7z"/><clipPath id="c1"><use href="#p1" transform="matrix(29 -18 -29 -18 32 39)"/></clipPath>
+<path id="p2" d="M.27 .225C.3 .19 .34 .2 .39 .215C.5 .245 .63 .265 .7 .3C.75 .33 .74 .37 .7 .395C.67 .415 .65 .43 .62 .45C.59 .47 .56 .455 .52 .43C.44 .385 .36 .33 .29 .285C.25 .26 .25 .245 .27 .225z"/><clipPath id="c2"><use href="#p2" transform="matrix(29 -18 -29 -18 32 39)"/></clipPath>
+<path id="p3" d="M.24 .07H.87Q.93 .07 .93 .13V.31C.93 .37 .89 .38 .84 .33C.74 .22 .52 .16 .25 .125C.17 .11 .18 .07 .24 .07z"/><clipPath id="c3"><use href="#p3" transform="matrix(29 -18 -29 -18 32 39)"/></clipPath>
+</defs>
+<path d="M3 21L32 39V61L3 43z" fill="#5c6068"/>
+<path d="M61 21L32 39V61L61 43z" fill="#868b95"/>
+<path d="M32 3L61 21L32 39L3 21z" fill="#ff4f00"/>
+<g clip-path="url(#c0)"><path d="M0 0H64V64H0z" fill="#6a6e77"/><use href="#p0" transform="matrix(29 -18 -29 -18 32 43)" fill="#26282c"/></g>
+<g clip-path="url(#c1)"><path d="M0 0H64V64H0z" fill="#6a6e77"/><use href="#p1" transform="matrix(29 -18 -29 -18 32 43)" fill="#26282c"/></g>
+<g clip-path="url(#c2)"><path d="M0 0H64V64H0z" fill="#6a6e77"/><use href="#p2" transform="matrix(29 -18 -29 -18 32 43)" fill="#26282c"/></g>
+<g clip-path="url(#c3)"><path d="M0 0H64V64H0z" fill="#6a6e77"/><use href="#p3" transform="matrix(29 -18 -29 -18 32 43)" fill="#26282c"/></g>
+<circle cx=".79" cy=".51" r=".095" transform="matrix(29 -18 -29 -18 32 39)" fill="#1e1f22"/>
+</svg>

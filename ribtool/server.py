@@ -103,8 +103,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split('?')[0]
         if path == '/':
             return self.send((ROOT / 'index.html').read_bytes(), 'text/html; charset=utf-8')
-        if path == '/icon.png':
-            return self.send((ROOT / 'icon.png').read_bytes(), 'image/png')
+        if path == '/icon.svg':
+            return self.send((ROOT / 'icon.svg').read_bytes(), 'image/svg+xml')
         if path == '/status':
             return self.send(status())
         if path == '/printers':

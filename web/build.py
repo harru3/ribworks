@@ -13,12 +13,12 @@ def build():
             shutil.copy(src / f, keep)
     shutil.rmtree(OUT, ignore_errors=True)               # only ever holds what this script writes
     shutil.copytree(keep, OUT / 'pyodide')
-    page = (ROOT / 'ribtool/index.html').read_text('utf-8').replace('href="/icon.png', 'href="icon.png')
+    page = (ROOT / 'ribtool/index.html').read_text('utf-8').replace('href="/icon.svg', 'href="icon.svg')
     assert page.count('<script>') == 1
     (OUT / 'index.html').write_text(page.replace('<script>', '<script src="shim.js"></script><script>'), 'utf-8')
     for f in ('worker.mjs', 'gpu.mjs', 'shim.js'):
         shutil.copy(WEB / f, OUT)
-    shutil.copy(ROOT / 'ribtool/icon.png', OUT)
+    shutil.copy(ROOT / 'ribtool/icon.svg', OUT)
     (OUT / 'example').mkdir()
     shutil.copy(ROOT / 'examples/example_block.stl', OUT / 'example')
     with zipfile.ZipFile(OUT / 'engine.zip', 'w', zipfile.ZIP_DEFLATED) as z:
@@ -30,7 +30,7 @@ def build():
 
 
 class Files(http.server.SimpleHTTPRequestHandler):
-    extensions_map = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '': 'application/octet-stream'}
+    extensions_map = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '': 'application/octet-stream'}
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-cache')
