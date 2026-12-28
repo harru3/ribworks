@@ -123,3 +123,16 @@ Against the toughest ordinary print, 24 steps, 3% infill, bracket / block: tough
 from stress lines 1.30 / 0.29, the stiffness recipe 1.04 / 0.14, strength from a shell (5% infill) 1.61 / 0.42, plain shell 1.00 / 1.00.
 So the strength design is as tough as the toughness design. Toughest tries both and the plain shell, and keeps the best (the shell on the block).
 Web version on another PC: `python web/build.py`, then `python desktop/build.py --web` makes a zip with its own Python and a small local server (web/launch.py).
+
+## Homogenization (2026-12-28, branch `homogenization`)
+Second method (`ribengine/homog.py`, "Method" in the page). Three stages: (1) on cubes twice as big, every spot gets a pattern of two crossing
+families of upright walls; their thickness and direction are optimised with a stiffness known in closed form (24 steps). (2) The map is drawn as real
+walls (a smooth field whose whole numbers are the walls, 10 cubes apart, none thinner than 1.25 cubes). (3) 12 steps of the normal method clean them up,
+then the same finish, overhang rule, weight match and comparison as SIMP.
+Is it really the map that helps? Control: SIMP on the same big cubes, then the same 12 steps: block 2.02x. With the map: 3.7-3.8x. Without the clean-up the walls bend
+0.029-0.033 mm, with it 0.024-0.027.
+Spacing 6/10/16/25 mm on the block: 3.45/3.72/3.81/3.47x.
+Making walls too thin to print count as weak during stage 1 made the result worse (0.040-0.056 mm on the map).
+Zones of different gyroid density, the other candidate: 0.0217 mm if solid zones may sit on 5% infill (about half of the solid hangs in the air), 0.0266 on 10%,
+0.0372 on 15%, 0.0514 if capped at 50% density. Dropped.
+SIMP is sensitive: 0.003 g more or less on the block moved it between 3.0x and 3.7x.
