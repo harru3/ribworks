@@ -1,0 +1,14 @@
+__pycache__/
+/.claude/
+/dist/
+/examples/out/
+/examples/lower_arm*
+/ribtool/runs/
+/recap/
+/rib-engine.zip
+/tools/webtest/
+# the old Windows app, no longer developed
+/desktop/
+/Rib Tool.bat
+/ribtool/window.py
+/web/launch.py

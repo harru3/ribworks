@@ -1,0 +1,16 @@
+{
+  "part": "bracket.stl",
+  "material": "PLA",
+  "mass_g": 28,
+  "goal": "stiffness",
+  "load_certainty": 0.5,
+  "skin_mm": 1.0,
+  "voxel_mm": 1.0,
+  "fixed": [
+    {"cylinder": {"axis": "z", "center": [10, 38], "radius": 4}},
+    {"cylinder": {"axis": "z", "center": [10, 10], "radius": 4}}
+  ],
+  "loads": [
+    {"name": "hanging weight", "force_N": [0, -200, 0], "on": {"cylinder": {"axis": "z", "center": [85, 36], "radius": 4}}}
+  ]
+}

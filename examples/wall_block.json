@@ -1,0 +1,94 @@
+{
+ "part": "wall_block.stl",
+ "material": "PLA",
+ "mass_g": 83.3,
+ "goal": "stiffness",
+ "load_certainty": 0.5,
+ "skin_mm": 1.6,
+ "voxel_mm": 1.6,
+ "base_infill": 0.05,
+ "start": "stress_lines",
+ "floor": true,
+ "fixed": [
+  {
+   "faces": [
+    0,
+    1
+   ],
+   "spot": {
+    "center": [
+     0,
+     12,
+     10
+    ],
+    "radius": 7
+   }
+  },
+  {
+   "faces": [
+    0,
+    1
+   ],
+   "spot": {
+    "center": [
+     0,
+     12,
+     40
+    ],
+    "radius": 7
+   }
+  },
+  {
+   "faces": [
+    0,
+    1
+   ],
+   "spot": {
+    "center": [
+     0,
+     68,
+     10
+    ],
+    "radius": 7
+   }
+  },
+  {
+   "faces": [
+    0,
+    1
+   ],
+   "spot": {
+    "center": [
+     0,
+     68,
+     40
+    ],
+    "radius": 7
+   }
+  }
+ ],
+ "loads": [
+  {
+   "name": "load",
+   "force_N": [
+    0,
+    0,
+    -200
+   ],
+   "on": {
+    "faces": [
+     10,
+     11
+    ],
+    "spot": {
+     "center": [
+      48,
+      40,
+      50
+     ],
+     "radius": 8
+    }
+   }
+  }
+ ]
+}

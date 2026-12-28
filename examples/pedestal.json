@@ -1,0 +1,94 @@
+{
+ "part": "pedestal.stl",
+ "material": "PLA",
+ "mass_g": 85.1,
+ "goal": "stiffness",
+ "load_certainty": 0.5,
+ "skin_mm": 1.6,
+ "voxel_mm": 1.6,
+ "base_infill": 0.05,
+ "start": "stress_lines",
+ "floor": true,
+ "fixed": [
+  {
+   "faces": [
+    8,
+    9
+   ],
+   "spot": {
+    "center": [
+     9,
+     9,
+     0
+    ],
+    "radius": 7
+   }
+  },
+  {
+   "faces": [
+    8,
+    9
+   ],
+   "spot": {
+    "center": [
+     9,
+     61,
+     0
+    ],
+    "radius": 7
+   }
+  },
+  {
+   "faces": [
+    8,
+    9
+   ],
+   "spot": {
+    "center": [
+     61,
+     9,
+     0
+    ],
+    "radius": 7
+   }
+  },
+  {
+   "faces": [
+    8,
+    9
+   ],
+   "spot": {
+    "center": [
+     61,
+     61,
+     0
+    ],
+    "radius": 7
+   }
+  }
+ ],
+ "loads": [
+  {
+   "name": "load",
+   "force_N": [
+    0,
+    0,
+    -500
+   ],
+   "on": {
+    "faces": [
+     10,
+     11
+    ],
+    "spot": {
+     "center": [
+      35,
+      35,
+      50
+     ],
+     "radius": 9
+    }
+   }
+  }
+ ]
+}

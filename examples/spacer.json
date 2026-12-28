@@ -1,0 +1,52 @@
+{
+ "part": "spacer.stl",
+ "material": "PLA",
+ "mass_g": 62.5,
+ "goal": "stiffness",
+ "load_certainty": 0.5,
+ "skin_mm": 1.6,
+ "voxel_mm": 1.6,
+ "base_infill": 0.05,
+ "start": "stress_lines",
+ "floor": true,
+ "fixed": [
+  {
+   "faces": [
+    8,
+    9
+   ],
+   "spot": {
+    "center": [
+     30,
+     30,
+     0
+    ],
+    "radius": 9
+   }
+  }
+ ],
+ "loads": [
+  {
+   "name": "load",
+   "force_N": [
+    0,
+    0,
+    -500
+   ],
+   "on": {
+    "faces": [
+     10,
+     11
+    ],
+    "spot": {
+     "center": [
+      30,
+      30,
+      50
+     ],
+     "radius": 9
+    }
+   }
+  }
+ ]
+}
