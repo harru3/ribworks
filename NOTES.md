@@ -124,6 +124,15 @@ from stress lines 1.30 / 0.29, the stiffness recipe 1.04 / 0.14, strength from a
 So the strength design is as tough as the toughness design. Toughest tries both and the plain shell, and keeps the best (the shell on the block).
 Web version on another PC: `python web/build.py`, then `python desktop/build.py --web` makes a zip with its own Python and a small local server (web/launch.py).
 
+## Materials (2026-12-28, v5.17)
+One table, `MATERIALS` in `ribengine/job.py`; the page's densities are checked against it by a test. Rounded from printed test bars, none measured here:
+- ABS: Bambu (1.05 g/cm3, strength 41 flat / 32 upright, annealed) and Ultimaker (stiffness 1680 stretched / 2070 bent, strength 39). Bambu's 3800 MPa stiffness was left out: its own bending value is 1880.
+- ASA: Bambu 2450 / 2120 MPa, 37 / 31; Polymaker 2170-2380 / 1970, 39-44 / 30-32. Density 1.07 from other makers' sheets.
+- PC: Bambu 1.20, 2110 / 1450 MPa, 62 / 56; Ultimaker 2050-2310, 60-63. Upright strength lowered to 35: Bambu's bars were annealed, most prints are not.
+- TPU 95A: Ultimaker 67 / 56 MPa, breaks at 24 / 6.4, no yield. Bambu lists only 9 MPa stiffness. Stiffness gains do not depend on it (everything scales), the safety factor is rough because TPU stretches far.
+Sideways squeeze (nu) and layer shear are typical guesses. Plain beam against theory: 0.97-0.98 for all six.
+Bracket, coarse cubes, same density: ribs 1.29-1.33x stiffer than the best ordinary print in PLA, ABS, ASA, PC and TPU.
+
 ## Homogenization (2026-12-28, branch `homogenization`)
 Second method (`ribengine/homog.py`, "Method" in the page). Three stages: (1) on cubes twice as big, every spot gets a pattern of two crossing
 families of upright walls; their thickness and direction are optimised with a stiffness known in closed form (24 steps). (2) The map is drawn as real

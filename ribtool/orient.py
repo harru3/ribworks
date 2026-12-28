@@ -8,7 +8,7 @@ import tempfile
 import numpy as np
 
 from ribengine import fem, geometry as geo
-from ribengine.job import prepare
+from ribengine.job import MATERIALS, prepare
 from ribtool import check
 
 VOXELS = 40_000
@@ -32,7 +32,7 @@ def score(d):
         check.write_job(f, d)
         vol = geo.volume(geo.read_stl(f / 'part.stl'))
         h = max(0.8, math.ceil((vol / VOXELS) ** (1 / 3) * 20) / 20)
-        dens = {'PLA': 1.24e-3, 'PETG': 1.27e-3}[json.loads((f / 'job.json').read_text('utf-8'))['material']]
+        dens = MATERIALS[json.loads((f / 'job.json').read_text('utf-8'))['material']]['density'] / 1000
         q = prepare(f / 'job.json', h, log=lambda s: None, skin_mm=0.2, mass_g=0.9 * vol * dens)
     q.solver.set_E(q.mat['E'] * q.part.astype(float))
     us = q.solver.solve_many([q.loads[i] for i in q.user], None, 1e-3, 400)

@@ -8,10 +8,15 @@ import numpy as np
 
 from . import export, homog, fem, geometry as geo, optimize as opt, stresslines, viewer
 
-# Typical printed values, NOT measured on your printer. Replace with your own test-coupon results.
+# Typical printed values, NOT measured on your printer. Replace with your own test-coupon results. Sources: NOTES.md, Materials.
 MATERIALS = {
     'PLA': dict(density=1.24, E=3000., nu=0.35, z_stiffness=0.9, strength_xy=50., strength_z=28., shear_z=25.),
     'PETG': dict(density=1.27, E=1900., nu=0.38, z_stiffness=0.9, strength_xy=42., strength_z=25., shear_z=22.),
+    'ABS': dict(density=1.05, E=2000., nu=0.37, z_stiffness=0.85, strength_xy=39., strength_z=26., shear_z=23.),
+    'ASA': dict(density=1.07, E=2200., nu=0.37, z_stiffness=0.85, strength_xy=39., strength_z=29., shear_z=25.),
+    'PC': dict(density=1.20, E=2100., nu=0.38, z_stiffness=0.7, strength_xy=60., strength_z=35., shear_z=31.),
+    # rubbery: it stretches far past what this small-bend simulation covers, so its safety factor is only a rough guide
+    'TPU': dict(density=1.22, E=65., nu=0.45, z_stiffness=0.85, strength_xy=24., strength_z=6.4, shear_z=5.6),
 }
 
 

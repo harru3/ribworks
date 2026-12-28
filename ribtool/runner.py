@@ -9,7 +9,7 @@ import sys
 import ribengine  # noqa: F401  (sets thread limits before NumPy loads)
 from ribengine import geometry as geo
 from ribengine import homog
-from ribengine.job import prepare, run_job
+from ribengine.job import MATERIALS, prepare, run_job
 from ribtool import bambu
 
 VOXELS = {'quick': 75_000, 'medium': 130_000, 'fine': 240_000}
@@ -41,7 +41,7 @@ def detail(tris, quality):
 def limits(job_path, h):
     """Mass of the skin alone and of the solid part."""
     solid = geo.volume(geo.read_stl(job_path.parent / 'part.stl'))
-    dens = {'PLA': 1.24e-3, 'PETG': 1.27e-3}[json.loads(job_path.read_text())['material']]
+    dens = MATERIALS[json.loads(job_path.read_text())['material']]['density'] / 1000
     q = prepare(job_path, h, log=lambda s: None, skin_mm=SKIN, mass_g=0.93 * solid * dens)
     return q.skin_g, q.solid_g
 

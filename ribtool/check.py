@@ -5,6 +5,7 @@ import json
 import numpy as np
 
 from ribengine import geometry as geo
+from ribengine.job import MATERIALS
 
 
 def write_job(folder, d):
@@ -16,7 +17,7 @@ def write_job(folder, d):
     j = d['job']
     if not j['fixed'] or not j['loads']:
         raise ValueError('Add at least one hold and one load.')
-    if j['mode'] not in ('stiffness', 'strength', 'toughness', 'weight') or j['quality'] not in ('quick', 'medium', 'fine') or j['material'] not in ('PLA', 'PETG'):
+    if j['mode'] not in ('stiffness', 'strength', 'toughness', 'weight') or j['quality'] not in ('quick', 'medium', 'fine') or j['material'] not in MATERIALS:
         raise ValueError('Unknown setting.')
     if j.get('method', 'simp') not in ('simp', 'homogenization'):
         raise ValueError('Unknown setting.')

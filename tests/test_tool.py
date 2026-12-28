@@ -45,6 +45,14 @@ def test_best_way_up_keeps_bending_out_of_the_layers():
     assert np.allclose(orient.failure(sig, mat, [0, 0, 1]), opt.failure_terms(sig, mat)[0])
 
 
+def test_page_and_engine_agree_on_materials():
+    import pathlib, re
+    from ribengine.job import MATERIALS
+    page = (pathlib.Path(__file__).parents[1] / 'ribtool' / 'index.html').read_text('utf-8')
+    shown = {v: float(g) for v, g in re.findall(r'<option value="(\w+)" data-g="([\d.]+)"', page)}
+    assert shown == {k: m['density'] for k, m in MATERIALS.items()}
+
+
 def test_progress_moves_forward():
     from ribtool.server import progress
     log = ['detail 2 mm', 'part 80 g', 'grid', 'growing ribs', '  9 stress lines traced', '  step   1/16  x', '  step  16/16  x', 'checking the finished design', 'comparing with thicker shells', 'slicing in Bambu Studio']
