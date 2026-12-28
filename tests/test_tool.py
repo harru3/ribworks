@@ -57,6 +57,10 @@ def test_progress_moves_forward():
         assert seen == sorted(seen) and 0 < seen[0] and seen[-1] < 1
     assert progress(log[:2], 'stiffness')[1] == 'Finding the best pattern, step 1 of 24'
     del log[1:4]
+    two = ['part 80 g', 'growing ribs', '  step  16/16  x', 'checking the finished design', 'comparing with thicker shells', 'strength method: safety factor 9.0', 'part 80 g', 'growing ribs']
+    for before in ([], ['  pattern  24/24  x', 'pattern ready']):       # never backwards between two designs
+        seen = [progress(before + two[:n], 'strength')[0] for n in range(1, len(two) + 1)]
+        assert seen == sorted(seen)
     assert progress(log[:6], 'stiffness')[1] == 'Growing ribs, step 1 of 16'
 
 

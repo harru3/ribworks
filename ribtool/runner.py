@@ -3,6 +3,7 @@ mode: stiffness | strength | toughness (best result at mass_g), or weight (light
 import json
 import math
 import pathlib
+import shutil
 import sys
 
 import ribengine  # noqa: F401  (sets thread limits before NumPy loads)
@@ -18,12 +19,18 @@ REFINE = 16                                             # steps at fine, after a
 PATTERN, CLEAN, SPACING = 24, 12, 10                    # homogenization: steps on the map, steps on the real walls, wall spacing in cubes
 
 
-def walls(path, h, goal, out, log, **k):
-    """Homogenization: work out the best wall pattern on cubes twice as big, draw it as real walls, clean those up."""
+def walls(path, h, goals, out, log, **k):
+    """Homogenization: work out the best wall pattern on cubes twice as big, draw it as real walls, clean those up.
+    Returns one result per goal; 'shell' is the plain thick shell."""
     m = path.parent / 'pattern.npz'
     homog.design(path, 2 * h, m, PATTERN, log, skin_mm=SKIN, **{a: b for a, b in k.items() if a == 'mass_g'})
     log('pattern ready')
-    return run_job(path, h, CLEAN, goal, out, log=log, skin_mm=SKIN, pattern=str(m), spacing_mm=SPACING * h, skip=0.6, start='pattern', **k)
+    tries = []
+    for g in goals:
+        own = dict(start='shell') if g == 'shell' else dict(pattern=str(m), spacing_mm=SPACING * h, skip=0.6, start='pattern')
+        tries.append(run_job(path, h, 0 if g == 'shell' else CLEAN, 'stiffness' if g == 'shell' else g, out.with_name(f'{out.name}_{g}'), log=log, skin_mm=SKIN, **own, **k))
+        log(f"{g} method: safety factor {tries[-1][0]['safety_factor_uncalibrated']:.1f}")
+    return tries
 
 
 def detail(tris, quality):
@@ -48,7 +55,9 @@ def lightest(path, job, h, folder, say):
 
     def attempt(s, kind, log=lambda t: None, name='search', **k):
         if kind == 'ribs' and job.get('method') == 'homogenization':
-            return walls(path, h, 'strength', folder / name, log, mass_g=skin + s * (solid - skin), **k)
+            r, out = max(walls(path, h, ('strength', 'stiffness'), folder / 'walls', log, mass_g=skin + s * (solid - skin), **k), key=lambda t: t[0]['safety_factor_uncalibrated'])
+            shutil.rmtree(folder / name, ignore_errors=True)         # an earlier attempt
+            return r, pathlib.Path(out).rename(folder / name)
         r, out = run_job(path, h, 0 if kind == 'shell' else STEPS[job['quality']], 'stiffness' if kind == 'shell' else 'strength', folder / name,
                          log=log, skin_mm=SKIN, start='shell', mass_g=skin + s * (solid - skin), **k)
         return r, out
@@ -114,7 +123,7 @@ def main(folder):
             say('refining with smaller cubes')
             steps, more = REFINE, dict(refine=str(first / 'design.npz'), skip=0.6)
         if pattern:
-            tries.append(walls(path, h, job['mode'], folder / 'try_walls', say))
+            tries += walls(path, h, ('stiffness',) if job['mode'] == 'stiffness' else ('strength', 'stiffness', 'shell'), folder / 'walls', say)
         for goal in () if pattern else (('stiffness',) if job['mode'] == 'stiffness' else (job['mode'], 'strength' if job['mode'] == 'toughness' else 'stiffness', 'shell')):
             tries.append(run_job(path, h, 0 if goal == 'shell' else steps, 'stiffness' if goal == 'shell' else goal, folder / f'try_{goal}',
                                  log=say, skin_mm=SKIN, start=None if goal == 'stiffness' else 'shell', **more))

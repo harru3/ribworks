@@ -49,9 +49,13 @@ def progress(lines, mode):
             a = 0.38 if mode == 'weight' else 0.20       # lightest has already searched by now
             return a + (0.40 - a) * n / m, f'Finding the best pattern, step {n} of {m}'
         lo = 0.40
-    elif mode in ('strength', 'toughness'):
-        n = sum(bool(re.match(r'\w+ method: safety', l)) for l in lines)
-        lo, hi = 0.20 + 0.25 * min(n, 2), 0.45 + 0.25 * min(n, 2)
+    ends = [i for i, l in enumerate(lines) if re.match(r'\w+ method: safety', l)]
+    tries = 3 if mode in ('strength', 'toughness') else 2 if mode == 'weight' and k else 1
+    if tries > 1:                                        # several designs in a row, the best one is kept
+        n = min(len(ends), tries - 1)
+        lo, hi = (lo + (0.95 - lo) * (n + i) / tries for i in (0, 1))
+        if ends and len(ends) < tries:
+            start = max(start or 0, ends[-1])            # the last design is done: do not count its steps again
     elif lines and ', first at' in lines[0]:
         lo, hi = (0.50, 0.95) if any(l.startswith('refining') for l in lines) else (0.20, 0.60)
     if any(l.startswith('slicing') for l in lines):
