@@ -110,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/printers':
             from ribtool import bambu
             return self.send(bambu.printers())
-        if path in ('/example/bracket', '/example/wall_block'):
+        if path == '/example/example_block':
             return self.send((ROOT.parent / f'examples/{path[9:]}.stl').read_bytes(), 'application/octet-stream')
         if path == '/part' and state['dir']:
             return self.send((state['dir'] / 'part.stl').read_bytes(), 'application/octet-stream')
