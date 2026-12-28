@@ -135,4 +135,8 @@ Spacing 6/10/16/25 mm on the block: 3.45/3.72/3.81/3.47x.
 Making walls too thin to print count as weak during stage 1 made the result worse (0.040-0.056 mm on the map).
 Zones of different gyroid density, the other candidate: 0.0217 mm if solid zones may sit on 5% infill (about half of the solid hangs in the air), 0.0266 on 10%,
 0.0372 on 15%, 0.0514 if capped at 50% density. Dropped.
-SIMP is sensitive: 0.003 g more or less on the block moved it between 3.0x and 3.7x.
+In the browser, stiffness vs the best ordinary print, medium, 3% infill (SIMP / homogenization):
+block 82 g 3.01-3.15 or 3.59-3.67 / 3.78-3.87 (quick - / 3.21, fine 3.13 / 3.73), bracket 28 g 1.18 / 1.31-1.35, wall arm 340 g bends 0.119 / 0.116 mm but is weaker (safety 28.7 / 21.4).
+SIMP on the block lands on one of two designs depending on the ORDER in which the load's triangles are listed (same part, same holes; repeats are identical). Not tracked down.
+Other goals: bracket safety 8.79 / 8.48, toughness 1.59 / 1.41, lightest for safety 7 25.7 / 28.0 g; block safety 20.3 / 24.5 (an ordinary print: 28.5). SIMP stays the default.
+Time at medium, stiffness: block about 125 / 90 s. Bambu slices the block at 80.7 g for 82.0, 3 h 13 min.
