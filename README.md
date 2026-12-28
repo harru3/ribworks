@@ -1,36 +1,31 @@
 # ribWorks
 
-Grows ribs inside a 3D printed part, shaped by the loads it has to carry. **The outside of your part does not change.**
+**https://harru3.github.io/ribworks/**
 
-**Try it: https://harru3.github.io/ribworks/**
+ribWorks is a 3D printing infill optimization tool that grows internal ribs in a 3D printed part, shaped load path. the outer shell of the part does not change, allowing it to be applied to any design without changes. 
 
-It runs in your browser. Your part is never uploaded.
+ribWorks runs in your browser and your part is never uploaded.
 
-1. Open an STL.
-2. Click where it is held and where it is loaded.
-3. Pick a goal: Stiffest, Strongest, Toughest or Lightest.
-4. Download a file for PrusaSlicer, Bambu Studio or OrcaSlicer.
+
+## steps 
+
+1. open an STL.
+2. select material and optimization goal
+3. select faces where the part is held and where it is loaded.
+4. export file as 3mf project file for PrusaSlicer, Bambu Studio, or OrcaSlicer.
 
 Use Chrome or Edge on a computer. The solver runs on the graphics chip (WebGPU); without it, it still works but is much slower.
 
-## Does it help?
+## efficacy
 
-Every result is compared with the best ordinary print of the same weight (thicker walls plus infill). Two examples, at 3% base infill:
+every result is compared with the best ordinary print of the same weight. if a thicker shell is just as good, the tool says so.
 
-| Part | Stiffness | Strength |
-|---|---|---|
-| Wall block | 2.2x | no gain, a thick shell is as strong |
-| Bracket | 1.17x | about 1.3x |
+## limits
 
-If a thicker shell is just as good, the tool says so.
+- everything here is simulated, do not rely on predicted safety factors for critical components.
+- material values are typical
+- buckling is not checked
 
-## Limits
-
-- **Everything here is simulated. Nothing has been checked against a real print yet**, so don't rely on it where a failure could hurt someone.
-- Material values are typical, not measured. The stiffness of infill below 10% is an estimate.
-- Buckling is not checked, and bolts are treated as glued to their holes.
-- "Toughest" means energy absorbed before the first crack, not what happens after it.
-- The safety factor is for comparing designs, not a guarantee.
 
 ## How it works
 
@@ -41,25 +36,14 @@ If a thicker shell is just as good, the tool says so.
 
 What was tried and what failed is in [NOTES.md](NOTES.md).
 
-## Run it yourself
 
-With Python 3 and NumPy (`pip install -r requirements.txt`):
-
-```
-python web/build.py
-python web/build.py --serve
-```
-
-Then open http://localhost:8772. To run the engine without the page: `python -m ribengine examples/bracket.json --goal stiffness`.
-Tests: `python tests/test_fem.py`, and the same for `test_optimize.py`, `test_job.py` and `test_tool.py`.
-
-## Related work
+## related research and work
 
 - [Wu et al., Infill Optimization for Additive Manufacturing](https://arxiv.org/abs/1608.04366), an early inspiration
 - [Strecs3D](https://github.com/tomohiron907/Strecs3D): sets infill density from a stress analysis
 - [BreakPoint](https://github.com/tilwassmer-oss/BreakPoint): strength checks and topology optimisation in the browser
 - [Voxwerk](https://github.com/gaberdiel3d/Voxwerk): topology optimisation for printed parts
 
-## License
+## license
 
 MIT, see [LICENSE](LICENSE). `web/pyodide` holds unmodified [Pyodide](https://pyodide.org) and NumPy files under their own licences.
