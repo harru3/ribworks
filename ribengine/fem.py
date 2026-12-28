@@ -158,6 +158,8 @@ def pad_shape(shape_e, max_coarse_dof=1800):
 
 
 class Elasticity:
+    careful = 0                                          # extra rounds when measuring the smoother's step
+
     """Reusable solver. Call set_E(E) for a new material field, then solve(f)."""
 
     def __init__(self, shape_e, KE, free, levels, sweeps=2, dtype=np.float32):
@@ -223,7 +225,7 @@ class Elasticity:
             if l < self.levels:                          # must follow the design: a value that is too low makes the solver diverge
                 new = self.lam[l] is None
                 v = np.random.default_rng(0).standard_normal(d.shape).astype(self.dtype) if new else self.eig[l]
-                for _ in range(12 if new else 5):
+                for _ in range(self.careful or (12 if new else 5)):
                     v = self.dinv[l] * self._A(l, v)
                     n = np.linalg.norm(v)
                     v /= n
@@ -265,7 +267,14 @@ class Elasticity:
 
     def solve_many(self, fs, u0s=None, tol=1e-5, itmax=200):
         """Solves several load cases at the same time; each keeps its own iteration, so results match solve()."""
-        out = list(_LOADS.map(lambda a: self._solve(a[0], a[1], tol, itmax), zip(fs, u0s or [None] * len(fs))))
+        go = lambda: list(_LOADS.map(lambda a: self._solve(a[0], a[1], tol, itmax), zip(fs, u0s or [None] * len(fs))))
+        try:
+            out = go()
+        except RuntimeError:                             # the smoother's step was too bold for this design: measure it again from scratch
+            self.lam, self.careful = [None] * len(self.lam), 60
+            self.set_E(self.E64)
+            self.careful = 0
+            out = go()
         self.its = max(i for _, i in out)
         return [u for u, _ in out]
 

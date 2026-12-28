@@ -10,12 +10,14 @@ from ribengine import geometry as geo
 from ribengine.job import prepare, run_job
 from ribtool import bambu
 
-VOXELS = {'quick': 40_000, 'medium': 75_000, 'fine': 130_000}
-STEPS = {'quick': 24, 'medium': 30, 'fine': 40}
+VOXELS = {'quick': 75_000, 'medium': 130_000, 'fine': 240_000}
+SKIN = 0.9                                              # mm, two walls: the same at every detail, so the designs are comparable
+STEPS = {'quick': 30, 'medium': 40, 'fine': 40}         # more steps were tried (up to 200) and did not help
+REFINE = 16                                             # steps at fine, after a full run at medium
 
 
 def detail(tris, quality):
-    """Cube size in mm; also the skin thickness, because the skin is one cube thick."""
+    """Cube size in mm. The skin does not depend on it."""
     return max(0.8, math.ceil((geo.volume(tris) / VOXELS[quality]) ** (1 / 3) * 20) / 20)
 
 
@@ -23,7 +25,7 @@ def limits(job_path, h):
     """Mass of the skin alone and of the solid part."""
     solid = geo.volume(geo.read_stl(job_path.parent / 'part.stl'))
     dens = {'PLA': 1.24e-3, 'PETG': 1.27e-3}[json.loads(job_path.read_text())['material']]
-    q = prepare(job_path, h, log=lambda s: None, skin_mm=h, mass_g=0.93 * solid * dens)
+    q = prepare(job_path, h, log=lambda s: None, skin_mm=SKIN, mass_g=0.93 * solid * dens)
     return q.skin_g, q.solid_g
 
 
@@ -36,7 +38,7 @@ def lightest(path, job, h, folder, say):
 
     def attempt(s, kind, log=lambda t: None, name='search', **k):
         r, out = run_job(path, h, 0 if kind == 'shell' else STEPS[job['quality']], 'stiffness' if kind == 'shell' else 'strength', folder / name,
-                         log=log, skin_mm=h, start='shell', mass_g=skin + s * (solid - skin), **k)
+                         log=log, skin_mm=SKIN, start='shell', mass_g=skin + s * (solid - skin), **k)
         return r, out
 
     def passes(s, kind):
@@ -74,7 +76,9 @@ def main(folder):
     say = lambda s: print(s, flush=True)
     tris = geo.read_stl(folder / 'part.stl')
     h = detail(tris, job['quality'])
-    say(f'detail {h:g} mm, skin {h:g} mm')
+    big = detail(tris, 'medium')
+    twice = job['mode'] == 'stiffness' and job['quality'] == 'fine' and h < big
+    say(f'detail {h:g} mm, skin {min(h, SKIN):g} mm' + (f', first at {big:g} mm' if twice else ''))
     at_min = False
     if job['mode'] == 'weight':
         r, out, at_min = lightest(path, job, h, folder, say)
@@ -90,10 +94,15 @@ def main(folder):
             raise ValueError(f'That is almost solid, so there is no room for ribs. Use a density of at most 94% ({math.floor(9.4 * solid) / 10:g} g).')
         # strength and toughness depend on one worst spot, so no method always wins: those goals also try a second
         # method and the plain thick shell, and keep the best
-        tries = []
+        # small cubes alone settle on a worse layout than medium ones, so fine first solves at medium and then refines that
+        tries, steps, more = [], STEPS[job['quality']], {}
+        if twice:
+            _, first = run_job(path, big, STEPS['medium'], 'stiffness', folder / 'first', log=say, skin_mm=SKIN, start=None, compare=False)
+            say('refining with smaller cubes')
+            steps, more = REFINE, dict(refine=str(first / 'design.npz'), skip=0.6)
         for goal in (('stiffness',) if job['mode'] == 'stiffness' else (job['mode'], 'strength' if job['mode'] == 'toughness' else 'stiffness', 'shell')):
-            tries.append(run_job(path, h, 0 if goal == 'shell' else STEPS[job['quality']], 'stiffness' if goal == 'shell' else goal, folder / f'try_{goal}',
-                                 log=say, skin_mm=h, start=None if goal == 'stiffness' else 'shell'))
+            tries.append(run_job(path, h, 0 if goal == 'shell' else steps, 'stiffness' if goal == 'shell' else goal, folder / f'try_{goal}',
+                                 log=say, skin_mm=SKIN, start=None if goal == 'stiffness' else 'shell', **more))
             say(f"{goal} method: safety factor {tries[-1][0]['safety_factor_uncalibrated']:.1f}")
         r, best = max(tries, key=lambda t: t[0]['crack_energy_mJ' if job['mode'] == 'toughness' else 'safety_factor_uncalibrated'])
         out = pathlib.Path(best).rename(folder / 'out')

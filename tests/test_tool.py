@@ -19,13 +19,30 @@ def test_picked_spot_marks_only_nearby_surface_nodes():
 
 def test_smooth_shell_has_the_right_mass():
     part = np.zeros((26, 22, 18), bool); part[1:-1, 1:-1, 1:-1] = True
-    inner = np.zeros_like(part); inner[2:-2, 2:-2, 2:-2] = True
+    outer = part.copy(); outer[2:-2, 2:-2, 2:-2] = False
     last = 0
     for vf in (.05, .1, .3, .6):
-        e, _, mm = J.shell_print(part, part & ~inner, inner, vf, 1.0)
-        fill = min(.1, vf); g = J.gyroid_ratio(fill); w = (e[inner] - g) / (1 - g)
+        e, _, mm = J.shell_print(part, outer, vf, 1.0)
+        fill = min(.1, vf); g = J.gyroid_ratio(fill); w = (e[part] - g) / (1 - g)
         assert abs((w + (1 - w) * fill).mean() - vf) < 1e-9 and mm >= last
         last = mm
+
+
+def test_best_way_up_keeps_bending_out_of_the_layers():
+    import base64
+    from ribtool import orient
+    c = np.array([[[0, 0, 0], [60, 14, 12]][i][0:1] + [[0, 0, 0], [60, 14, 12]][j][1:2] + [[0, 0, 0], [60, 14, 12]][k][2:3] for i in (0, 1) for j in (0, 1) for k in (0, 1)], '<f4')
+    t = c[np.array([[0,1,3],[0,3,2],[4,7,5],[4,6,7],[0,5,1],[0,4,5],[2,3,7],[2,7,6],[0,2,6],[0,6,4],[1,5,7],[1,7,3]])]
+    from ribengine import geometry as geo
+    t = t if geo.volume(t.astype(float)) > 0 else t[:, ::-1]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); end = lambda s: dict(faces=np.nonzero(n[:, 0] * s > 1)[0].tolist())
+    job = dict(fixed=[end(-1)], loads=[dict(name='Load 1', on=end(1), force_N=[0, -50, 0])], sized=True, mode='stiffness', quality='quick', material='PLA', mass_g=5, fos=1, infill=3, printer=None)
+    x, y, z = orient.score(dict(tris=base64.b64encode(np.ascontiguousarray(t, '<f4').tobytes()).decode(), job=job, ups=[[1, 0, 0], [0, 1, 0], [0, 0, 1]]))
+    print('  safety standing on end', x, 'on edge', y, 'flat', z)      # the load is parallel to the bed on end and flat
+    assert x < 0.8 * min(y, z)
+    sig, mat = np.random.default_rng(0).normal(size=(6, 50)), dict(strength_xy=50., strength_z=28., shear_z=25.)
+    from ribengine import optimize as opt
+    assert np.allclose(orient.failure(sig, mat, [0, 0, 1]), opt.failure_terms(sig, mat)[0])
 
 
 def test_progress_moves_forward():

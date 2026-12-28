@@ -18,6 +18,11 @@ const ready = (async () => {
 
 onmessage = async e => {
   await ready;
+  if (e.data.orient) {
+    try { py.globals.set('REQUEST', e.data.orient); postMessage({ safety: JSON.parse(await py.runPythonAsync('import webapp; webapp.orient(REQUEST)')) }); }
+    catch (x) { postMessage({ safety: null, why: String(x).trim().split('\n').pop().replace(/^\w*Error: /, '') }); }
+    return;
+  }
   try {
     py.globals.set('REQUEST', e.data.run);
     await py.runPythonAsync('import webapp; webapp.run(REQUEST)');

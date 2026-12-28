@@ -21,11 +21,12 @@ def test_baseline_print_has_the_right_mass():
     p = np.pad(part, 1); inner = part.copy()
     for o in np.ndindex(3, 3, 3):
         inner &= p[tuple(slice(i, i + n) for i, n in zip(o, part.shape))]
-    last = 0
-    for vf in (.05, .1, .3, .6, .9):
-        e, solid, walls = J.normal_print(part, part & ~inner, inner, vf, 0.8)
+    last, outer = 0, part & ~inner
+    for vf in (.35, .4, .6, .9):
+        e, solid, walls = J.normal_print(part, outer, .6, vf, 0.8)
         fill = min(.1, vf); g = J.gyroid_ratio(fill)
-        w = (e[inner] - g) / (1 - g)
+        w = (e[part] - g) / (1 - g)
+        assert (e[outer] > .59).all()
         assert abs((w + (1 - w) * fill).mean() - vf) < 1e-9 and walls >= last and (e[~part] == 0).all()
         last = walls
 

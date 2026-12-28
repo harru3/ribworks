@@ -22,8 +22,8 @@ def small():
     f = np.zeros_like(free); f[1, -1, :, 4] = -5.; f2 = np.zeros_like(free); f2[2, -1, 4, :] = 3.
     s = fem.Elasticity(shp, fem.element_stiffness(D, 1.), free, 2)
     ign = np.zeros(shp, bool); ign[:2] = ign[-2:] = True
-    return O.Problem(s, D @ fem.centroid_B(1.), 3000., MAT, part & ~inner, inner, [f, f2], [1., .5], [0, 1], ign,
-                     1.6, 4, .45, .4)
+    return O.Problem(s, D @ fem.centroid_B(1.), 3000., MAT, part, [f, f2], [1., .5], [0, 1], ign,
+                     1.6, 4, .45, .55, wall=part & ~inner, outer=part & ~inner, least=.5 * (part & ~inner))
 
 
 def test_gradients_match_finite_differences():
@@ -74,8 +74,9 @@ def test_final_design_is_supported_and_on_budget():
 def test_run_result_can_be_trimmed_to_any_mass():
     p = small(); p.local = None
     r = O.run(p, 14, log=lambda *_: None)
-    for f in (.2, .3, .4):
-        n = f * p.inner.sum(); got = (O.cut_to_solid(r, p.inner, p.skin, n) & p.inner).sum()
+    for f in (.45, .55, .65):
+        n = f * p.inner.sum(); s = O.cut_to_solid(r, p.inner, np.zeros_like(p.inner), n, True, p.wall, p.least); got = s.sum()
+        assert (s >= p.least - 1e-9).all()
         print('  want', n, 'got', got); assert .9 * n <= got <= n
 
 

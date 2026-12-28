@@ -45,6 +45,8 @@ def progress(lines, mode):
     elif mode in ('strength', 'toughness'):
         n = sum(bool(re.match(r'\w+ method: safety', l)) for l in lines)
         lo, hi = 0.20 + 0.25 * min(n, 2), 0.45 + 0.25 * min(n, 2)
+    elif lines and ', first at' in lines[0]:
+        lo, hi = (0.50, 0.95) if any(l.startswith('refining') for l in lines) else (0.20, 0.60)
     if any(l.startswith('slicing') for l in lines):
         return 0.95, 'Checking the file in Bambu Studio'
     share, text = 0.0, 'Setting up'
@@ -126,6 +128,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({'error': 'local only'}, code=403)
         body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
         try:
+            if self.path == '/orient':
+                from ribtool import orient
+                return self.send({'safety': orient.score(json.loads(body))})
             if self.path == '/run':
                 begin(json.loads(body))
             elif self.path == '/stop' and state['proc'] and state['proc'].poll() is None:

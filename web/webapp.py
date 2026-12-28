@@ -21,6 +21,11 @@ def setup(link):
         gpu.LINK, job.SOLVER = link, gpu.Elasticity
 
 
+def orient(request):
+    from ribtool import orient
+    return json.dumps(orient.score(json.loads(request)))
+
+
 def run(request):
     from ribtool import check, runner
     folder = pathlib.Path('/job')

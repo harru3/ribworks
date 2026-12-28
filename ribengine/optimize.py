@@ -160,20 +160,23 @@ def failure_terms(sig, mat):
 class Problem:
     """Physics + filters. `loads` are (3,nodes) force fields; `weights` scale their compliance."""
 
-    def __init__(self, solver, DB, E0, mat, skin, inner, loads, weights, strength_loads, ignore,
-                 rib_radius, local_radius, local_limit, max_fraction, selfsupport=True, wall=None):
+    def __init__(self, solver, DB, E0, mat, inner, loads, weights, strength_loads, ignore,
+                 rib_radius, local_radius, local_limit, max_fraction, selfsupport=True, wall=None,
+                 outer=None, least=0.0):
         self.s, self.DB, self.E0, self.mat = solver, DB, E0, mat
-        self.skin, self.inner, self.loads, self.w = skin, inner, loads, weights
-        self.strength_loads, self.count = strength_loads, (inner | skin) & ~ignore
-        self.filt, self.filtT = ball_average(inner, rib_radius)
+        self.inner, self.loads, self.w = inner, loads, weights
+        self.outer = np.zeros_like(inner) if outer is None else outer
+        self.least = least * np.ones(inner.shape)        # the skin: how full the outer layer must be
+        self.strength_loads, self.count = strength_loads, inner & ~ignore
+        self.filt, self.filtT = ball_average(inner & ~self.outer, rib_radius)
         self.local = None
         if local_radius:
             self.local, self.localT = ball_average(inner, max(local_radius, 4))
         self.alpha, self.vmax, self.n = local_limit, max_fraction, inner.sum()
-        # wall: the layer of voxels against the skin. There a density of 0.4 means "the skin is 0.4 voxel thicker", which is
-        # printable, so it is not pushed to all or nothing, stays linear in stiffness, and may hang under the roof.
+        # wall: the outer two layers of voxels. There a density of 0.4 means "0.4 voxel thick", which is printable, so it is
+        # not pushed to all or nothing, stays linear in stiffness, and may hang under the roof.
         self.wall = np.zeros_like(inner) if wall is None else wall
-        self.over = SelfSupport(skin | self.wall) if selfsupport else None
+        self.over = SelfSupport(self.wall) if selfsupport else None
         self.tough = False                               # aim for energy before the first crack instead of strength
         self.push = 0.8                                  # share of the strength goal when growing for strength
         self.wall_max = None                             # voxels of plastic the walls may take; the rest is kept for ribs
@@ -183,19 +186,29 @@ class Problem:
         self.floor, self.w0 = {}, list(weights)          # floor: {load: largest flex allowed}
         self.p, self.emin = P_STIFF, E_MIN              # emin: stiffness left between ribs (baseline infill)
 
+    def walls(self, x):
+        """The second layer only counts where the outer one is full: walls grow inward without a gap."""
+        a, n = np.pad(x * self.outer, 1), np.pad(self.outer.astype(float), 1)
+        six = lambda p: p[:-2, 1:-1, 1:-1] + p[2:, 1:-1, 1:-1] + p[1:-1, :-2, 1:-1] + p[1:-1, 2:, 1:-1] + p[1:-1, 1:-1, :-2] + p[1:-1, 1:-1, 2:]
+        self.gate = np.where(self.outer, 1.0, np.clip((six(a) / np.maximum(six(n), 1) - 0.9) / 0.1, 0, 1)) * self.wall
+        return x * self.gate
+
+    def smooth(self, x):
+        return np.where(self.wall, self.walls(x), self.filt(x))
+
     def density(self, x, beta):
         y, self.dy = project(self.filt(x), beta)
-        y = np.where(self.wall, x, np.where(self.inner, y, self.skin.astype(float)))
+        y = np.where(self.wall, self.walls(x), y * self.inner)
         return self.over.forward(y) if self.over else y
 
     def chain(self, g):
         if self.over:
-            g = self.over.backward(g * (self.inner | self.skin))
-        return self.filtT(g * self.dy * (self.inner & ~self.wall)) + g * self.wall
+            g = self.over.backward(g * self.inner)
+        return self.filtT(g * self.dy * (self.inner & ~self.wall)) + g * self.gate
 
     def modulus(self, rho):
         p, emin = self.p, self.emin
-        return self.E0 * np.where(self.inner, emin + (1 - emin) * np.where(self.wall, rho, rho ** p), self.skin.astype(float))
+        return self.E0 * np.where(self.inner, emin + (1 - emin) * np.where(self.wall, rho, rho ** p), 0.0)
 
     def constraints(self, rho):
         g = [float((rho * self.inner).sum() / (self.n * self.vmax)) - 1]
@@ -272,8 +285,8 @@ def balance(prob, x, g, beta, move):
     dv = np.maximum(prob.chain(m.astype(float)), 1e-9)
     use = np.maximum(-g, 0) / dv
     use = np.where(m, use, 0)
-    lo = np.maximum(x - move, 0.0)
-    hi = np.minimum(x + move, 1.0)
+    lo = np.maximum(x - move, prob.least)
+    hi = np.maximum(np.minimum(x + move, 1.0), lo)
     base = np.maximum(x, 0.02)                           # empty voxels must be able to come back
 
     def make(l):
@@ -288,13 +301,15 @@ def balance(prob, x, g, beta, move):
     return make(b)
 
 
-def cut_to_solid(rho, inner, skin, target, selfsupport=True, wall=None):
+def cut_to_solid(rho, inner, skin, target, selfsupport=True, wall=None, least=0.0):
     """Final yes/no design with `target` interior voxels, every one held up from below.
     `rho` must be the smooth filtered field; a projected one has ties at 1.0 and cannot be trimmed.
     With `wall`, those voxels keep their fraction (extra skin thickness) and a float field is returned."""
     if wall is not None:
         w = np.where(wall, rho, 0.0)
-        w *= min(1.0, target / max(w.sum(), 1e-9))
+        base = np.where(wall, least, 0.0)                # thin the walls if they alone are too heavy, but never the skin
+        w = np.maximum(w, base)
+        w = base + (w - base) * min(1.0, max(target - base.sum(), 0) / max((w - base).sum(), 1e-9))
         ribs = cut_to_solid(np.where(wall, 0, rho), inner & ~wall, skin | wall, target - w.sum(), selfsupport)
         return np.where(wall, w, ribs.astype(float))
     def make(t):
@@ -316,7 +331,7 @@ def cut_to_solid(rho, inner, skin, target, selfsupport=True, wall=None):
 
 def run(prob, iters=45, goal='stiffness', log=print, ramp=True, x0=None, skip=None, update='mma', move=0.15):
     """x0: optional starting layout; the schedule then skips the exploratory first 40%."""
-    x = np.where(prob.inner, prob.vmax, 0.0) if x0 is None else x0.astype(float)
+    x = np.maximum(np.where(prob.inner, prob.vmax, 0.0) if x0 is None else x0.astype(float), prob.least)
     skip = (0.0 if x0 is None else 0.4) if skip is None else skip
     mma, betas = MMA(x.size), [1, 2, 4, 8, 16, 32]
     if prob.local and x0 is None:                        # break symmetry so fine ribs can form
@@ -342,4 +357,4 @@ def run(prob, iters=45, goal='stiffness', log=print, ramp=True, x0=None, skip=No
         new = mma.update(x[m], prob.chain(d)[m], g, [prob.chain(q)[m] for q in dg])
         x = np.zeros_like(x)
         x[m] = new
-    return np.where(prob.wall, x, prob.filt(x))                                  # smooth field: trimming it thins ribs evenly
+    return prob.smooth(x)                                  # smooth field: trimming it thins ribs evenly

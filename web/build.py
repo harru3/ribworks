@@ -22,7 +22,7 @@ def build():
     (OUT / 'example').mkdir()
     shutil.copy(ROOT / 'examples/example_block.stl', OUT / 'example')
     with zipfile.ZipFile(OUT / 'engine.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-        for f in [*(ROOT / 'ribengine').glob('*.py'), *[p for n in ('__init__', 'runner', 'check', 'bambu') if (p := ROOT / f'ribtool/{n}.py').exists()]]:
+        for f in [*(ROOT / 'ribengine').glob('*.py'), *[p for n in ('__init__', 'runner', 'check', 'orient', 'bambu') if (p := ROOT / f'ribtool/{n}.py').exists()]]:
             z.write(f, f.relative_to(ROOT).as_posix())
         for n in ('gpu.py', 'webapp.py'):
             z.write(WEB / n, n)
