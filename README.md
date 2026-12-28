@@ -14,7 +14,7 @@ ribWorks runs in your browser and your part is not uploaded.
 3. select faces where the part is held and where it is loaded.
 4. export file as 3mf project file for PrusaSlicer, Bambu Studio, or OrcaSlicer.
 
-Use Chrome or Edge on a computer. The solver runs on the graphics chip (WebGPU); without it, it still works but is much slower.
+use chrome or edge. the solver runs on the graphics chip (WebGPU); without it, it still works but is much slower.
 
 ## efficacy
 
