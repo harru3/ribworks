@@ -1,5 +1,6 @@
 """One run of the tool:  python -m ribtool.runner <folder with job.json>
-mode: stiffness | strength | toughness (best result at mass_g), or weight (lightest design that reaches fos)."""
+mode: stiffness | strength | toughness (best result at mass_g), or weight (lightest design that reaches fos;
+show says what it is compared with: the lightest normal print that is as strong, or the strongest one of the same weight)."""
 import json
 import math
 import pathlib
@@ -52,8 +53,12 @@ def lightest(path, job, h, folder, say):
     solid = geo.volume(geo.read_stl(path.parent / 'part.stl')) * MATERIALS[job['material']]['density'] / 1000
     q = prepare(path, h, log=lambda s: None, skin_mm=SKIN, mass_g=0.93 * solid)
     whole = job.get('method') == 'limit'                 # plastic limit design: judged by the load the whole part carries
-    if whole:
-        plain, best = limit.lightest_plain(q, prepare(path, 2 * h, log=lambda s: None, skin_mm=SKIN, mass_g=0.93 * solid), fos, say)
+    strong, plain, best = job.get('show') == 'strength', None, 0.0
+    double = lambda: prepare(path, 2 * h, log=lambda s: None, skin_mm=SKIN, mass_g=0.93 * solid)
+    if strong:
+        pass                                             # its rival has the weight of the ribs, which is not known yet
+    elif whole:
+        plain, best = limit.lightest_plain(q, double(), fos, say)
     else:
         plain, best = lightest_plain(q, fos, say)
     room = q.solid_g - q.skin_g
@@ -63,6 +68,10 @@ def lightest(path, job, h, folder, say):
     r, out = run_job(path, h, STEPS[job['quality']], 'light', folder / 'out', log=say, skin_mm=SKIN, start=None, mass_g=start)
     if r['safety_factor_uncalibrated'] < fos and not plain:
         raise ValueError(f"No weight reaches a safety factor of {fos:g} here. The best found was {max(best, r['safety_factor_uncalibrated']):.1f}. Lower the load or the safety factor.")
+    if strong and whole:
+        r['strongest'] = limit.strongest_plain(prepare(path, h, log=lambda s: None, skin_mm=SKIN, mass_g=0.93 * solid), double(), r['mass_g'], say)
+    elif not whole and r['safety_factor_rival'] >= fos and (not plain or plain['mass_g'] > r['mass_g']) and not strong:
+        plain = dict(plain or {}, recipe='a thicker shell or more infill', mass_g=r['mass_g'], safety=r['safety_factor_rival'])      # the comparison at equal weight tries more recipes
     r['plain'] = plain
     return r, out
 
@@ -109,7 +118,7 @@ def main(folder):
             say(f"{goal} method: safety factor {tries[-1][0]['safety_factor_uncalibrated']:.1f}")
         r, best = max(tries, key=lambda t: t[0]['crack_energy_mJ' if job['mode'] == 'toughness' else 'safety_factor_uncalibrated'])
         out = pathlib.Path(best).rename(folder / 'out')
-    r.update(mode=job['mode'], method=job.get('method', 'simp'), several_loads=job.get('several_loads', False), sized=job.get('sized', True), fos=float(job['fos']), volume_mm3=geo.volume(tris))
+    r.update(mode=job['mode'], show=job.get('show', 'weight'), method=job.get('method', 'simp'), several_loads=job.get('several_loads', False), sized=job.get('sized', True), fos=float(job['fos']), volume_mm3=geo.volume(tris))
     if job.get('printer'):
         say('slicing in Bambu Studio to check the file')
         try:

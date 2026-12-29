@@ -265,7 +265,7 @@ def lightest_plain(q, big, fos, log=print):
         s, full = make(p, w, top, fill); got = carries(p, s, fill, .006); n[0] += 1
         log(f'search: {w} walls, {fill:.0%} infill at {full * p.solid_g:.1f} g gives a safety factor of {got:.1f}'); return got
     lightest_ok = 1e9
-    for top, fill in ((None, .10), (None, .05), (TOP_MM, .10), (None, .15), (None, .20)):
+    for top, fill in ((None, .10), (None, .05), (TOP_MM, .10), (None, .15), (None, .20), (None, .30)):
         a, b = 0, sum(make(big, w, top, fill)[1] < .9 for w in N)                # smallest number of walls that is enough, by halving
         hi = b
         while a < b:
@@ -284,3 +284,27 @@ def lightest_plain(q, big, fos, log=print):
         if a + 1 < len(N) and make(q, N[a + 1], top, fill)[1] < .9:
             ok.append((weigh(a + 1, top, fill), a + 1, top, fill))
     return None, seen
+
+
+def strongest_plain(q, big, mass, log=print):
+    """The strongest ordinary print of exactly this mass: walls, top and bottom equally thick around 5 to 50% infill, or walls with a
+    1.2 mm top and bottom around 10%. The thickness is whatever makes the mass right. The best two on big cubes are confirmed on small ones."""
+    from .job import _depth, _fill_from_outside, TOP_MM
+    q, big = judged(q), judged(big); full, ways, best = mass / q.solid_g, [], None
+    def make(p, top, fill):
+        a, b = _depth(p.part, (0, 1)), _depth(p.part, (2,)); base = np.clip(TOP_MM / p.h - b + 1, 0, 1) * p.part if top else np.minimum(1, p.thin) * p.skin
+        if base.sum() > (full - fill) / (1 - fill) * p.part.sum():                    # no plastic left for more than the thinnest shell
+            return None
+        s, t, fill = _fill_from_outside(p.part, a if top else _depth(p.part, (0, 1, 2)), base, full, fill); return s, t * p.h, fill
+    skin = float((np.minimum(1, q.thin) * q.skin).sum() / q.part.sum()); most = (full - skin) / (1 - skin) - 1e-6      # infill left inside the thinnest shell
+    for top, fill in [(False, f) for f in sorted({min(f, most) for f in (.05, .10, .15, .20, .30, .40, .50)})] + [(True, .10)]:
+        m = make(big, top, fill)
+        if m:
+            ways.append((carries(big, m[0], m[2], .006), top, fill)); log(f'rival: {fill:.0%} infill at {mass:.1f} g gives a safety factor of {ways[-1][0]:.1f}')
+    for _, top, fill in sorted(ways, reverse=True)[:2]:
+        m = make(q, top, fill)
+        if m:
+            got = carries(q, m[0], m[2]); log(f'rival: {m[1]:.1f} mm walls, {fill:.0%} infill at {mass:.1f} g gives a safety factor of {got:.1f}')
+            if best is None or got > best['safety']:
+                best = dict(recipe=f"{max(m[1], .9):.1f} mm {'walls, 1.2 mm top and bottom' if top else 'walls, top and bottom'}, {fill:.0%} infill", mass_g=round(mass, 1), safety=round(got, 2))
+    return best

@@ -144,7 +144,7 @@ if(i==k.x){v=select(a[i*n+j]*p,p,j==k.x);}else if(j==k.x){v=-a[i*n+j]*p;}else{v=
     const q = this.d.queue; q.writeBuffer(this.full ? this.C : this.E, 0, E); this.tiny = tiny;
     if (this.first) { this.lv.forEach((_, l) => this.uni(l, [0, 0, tiny, 1])); this.build(); }
     this.run(this.mk);
-    const fresh = this.first || careful;
+    const fresh = this.first || careful; if (careful) this.ridge = 1e-4;   // see ridge in fem.py
     // the smoother's safe step follows the design: a value that is too low makes the solver diverge
     if (fresh) {
       this.lam = [];
@@ -170,7 +170,7 @@ if(i==k.x){v=select(a[i*n+j]*p,p,j==k.x);}else if(j==k.x){v=-a[i*n+j]*p;}else{v=
     }
     let top = 0; for (let i = 0; i < n; i++) top = Math.max(top, A[i * n + i]);
     const s = new Float32Array(n); for (let i = 0; i < n; i++) s[i] = A[i * n + i] > 1e-9 * top ? 1 / Math.sqrt(A[i * n + i]) : 0;
-    const B = new Float32Array(n * n); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) B[i * n + j] = i === j ? 1 + 2e-6 : A[i * n + j] * s[i] * s[j];
+    const B = new Float32Array(n * n); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) B[i * n + j] = i === j ? 1 + (this.ridge || 2e-6) : A[i * n + j] * s[i] * s[j];
     this.lastS = s; q.writeBuffer(this.S, 0, s); q.writeBuffer(this.A[0], 0, B);
     const c = this.d.createCommandEncoder(), p = c.beginComputePass(); p.setPipeline(this.gj); const g = Math.ceil(n / 8);
     for (let k = 0; k < n; k++) { p.setBindGroup(0, this.gjb[k % 2], [256 * k]); p.dispatchWorkgroups(g, g); }

@@ -15,7 +15,7 @@ class Elasticity(fem.Elasticity):
     def __init__(self, shape_e, KE, free, levels, **k):
         super().__init__(shape_e, KE, free, levels, **k)
         self.gpu = LINK(to_js([list(map(int, s)) for s in self.shapes]), _f32(KE), _f32(self.G), _f32(free)) if levels else None
-        self.ready = False
+        self.ready = self.bendy = False
 
     def set_E(self, E):
         if not self.gpu:
@@ -40,11 +40,15 @@ class Elasticity(fem.Elasticity):
     def solve_many(self, fs, u0s=None, tol=1e-5, itmax=200):
         if not self.gpu:
             return super().solve_many(fs, u0s, tol, itmax)
-        for again in (False, True):
+        for again in () if self.cpu else (False, True):  # once the chip failed for this design, do not ask it again
             if again:                                    # the smoother's step was too bold for this design: measure it again from scratch
                 run_sync(self.gpu.setE(_f32(self.E64), 1e-7 * float(self.E64.max() * self.KE64[0, 0]), True))
             try:
-                return self._chip(fs, u0s, tol, itmax) if tol > 2e-4 else self._refine(fs, u0s, tol)
+                if tol > 2e-4 and not self.bendy and not again:
+                    return self._chip(fs, u0s, tol, itmax)
+                out = self._refine(fs, u0s, tol)
+                self.bendy = self.bendy or tol > 2e-4    # this part needs the double-precision check every time
+                return out
             except (RuntimeError, JsException):
                 pass
         if not self.cpu:                                 # slow but sure
@@ -56,11 +60,11 @@ class Elasticity(fem.Elasticity):
     def _refine(self, fs, u0s, tol):
         # final checks: the chip rounds to 7 digits, so the error is measured in double precision and solved for again
         fs = [f * self.free64 for f in fs]
-        us, was = self._chip(fs, u0s, 1e-3, 100, False), np.inf
+        us, was = [u * self.free64 for u in u0s] if u0s and tol > 2e-4 else self._chip(fs, u0s, 1e-3, 100, False), np.inf
         for _ in range(12):
             rs = [f - self.apply64(u) for f, u in zip(fs, us)]
             err = max(np.linalg.norm(q) / np.linalg.norm(f) for q, f in zip(rs, fs))
-            if err < tol / 2 or err > 0.8 * was:
+            if err < (tol if tol > 2e-4 else tol / 2) or err > 0.8 * was:
                 break
             was, best = err, us
             us = [u + d for u, d in zip(us, self._chip(rs, None, 3e-2, 60, False))]
@@ -92,7 +96,7 @@ class Elasticity(fem.Elasticity):
         return out
 
     def _solve(self, f, u0, tol, itmax):
-        if not self.gpu:
+        if not self.gpu or self.cpu:
             return super()._solve(f, u0, tol, itmax)
         return self.solve_many([f], None if u0 is None else [u0], tol, itmax)[0], self.its
 

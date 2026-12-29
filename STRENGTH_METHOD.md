@@ -1,6 +1,6 @@
 # Strength method: plastic limit design (draft, 2026-12-29)
 
-Code: `ribengine/limit.py`, tests: `tests/test_limit.py`. In the app since 5.20 for the strength/weight goal with one load. Simulation only, nothing printed.
+Code: `ribengine/limit.py`, tests: `tests/test_limit.py`. In the app since 5.20, as the goals strength and weight since 5.21, with one load. Simulation only, nothing printed.
 
 **Rule:** a part fails when it cannot carry more load, not when its worst cube first reaches the limit.
 Find the stress pattern that balances the load, stays inside the strength everywhere, and needs the least plastic.
@@ -17,9 +17,22 @@ This is a convex problem before the "solid or empty" step: one best answer, no b
 The load is fixed at yours times the safety factor and the weight comes out as the answer. It is laid out on cubes twice as big first, then
 cleaned up at full detail: faster, and it fixes the 60 g failure below (17 to 30). The finished ribs are tested and the aim corrected until they hold.
 The lightest normal print (2 to 22 walls, 5 to 20% infill) is judged the same way. Several loads still use the old worst-spot method.
+The goals strength and weight give the same part. Weight compares it with the lightest normal print that is as strong, strength with the
+strongest normal print of the same weight (walls plus 5 to 50% infill, thickness chosen to hit the weight).
 
 Example block, 200 N, in the browser: safety factor 40 takes 70.7 g with ribs and 130.1 g without (46% lighter, about 4 min at medium detail).
+The strongest normal print of 70.7 g reaches 14.8 (ribs +173%). PETG arm, 100 N, safety factor 3: 27.2 g reaches 3.1, the strongest normal
+print of that weight 2.0 (+51%, about 6 min).
 At a safety factor of 6 a normal print wins (40.6 against 44.7 g). Flat bracket at 12: about 22 g against 30.0 g.
+
+## When the load leans
+Load carried by the plain test block (no holes, about 83 g), designed for a straight load, as a multiple of 200 N:
+
+| | straight | 15 degrees, worst way | 30 degrees, worst way |
+|---|---|---|---|
+| plastic limit design | 64.0 | 56.8 | 50.6 |
+| stiffness ribs | 56.2 | 54.6 | 54.6 |
+| even shell, 10% infill | 25.9 | 26.2 | 28.3 |
 
 ## Block at every weight, overhangs included (1.25 mm cubes, PLA, one load)
 Load carried, as a multiple of the 200 N test load. Solver estimates for comparing designs, not safe loads: the proven part is lower, often by a third to a half.

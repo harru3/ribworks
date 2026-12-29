@@ -46,6 +46,13 @@ def test_least_plastic_for_a_pulled_bar_does_not_depend_on_the_start():
     assert abs(a / b - 1) < .02 and abs(a / (.4 * s * w * w) - 1) < .02
 
 
+def test_strongest_plain_print_has_the_weight_asked_for():
+    path = pathlib.Path(__file__).parents[1] / 'examples' / 'bracket.json'
+    q, big = (J.prepare(path, h, log=lambda s: None) for h in (2.5, 5.0))
+    light, heavy = (L.strongest_plain(q, big, g * q.solid_g, lambda s: None) for g in (.45, .75))
+    assert abs(light['mass_g'] - .45 * q.solid_g) < .1 and 0 < light['safety'] < heavy['safety']
+
+
 if __name__ == '__main__':
     for k, v in list(globals().items()):
         if k.startswith('test_'):

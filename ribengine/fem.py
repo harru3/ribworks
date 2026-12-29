@@ -159,6 +159,7 @@ def pad_shape(shape_e, max_coarse_dof=1800):
 
 class Elasticity:
     careful = 0                                          # extra rounds when measuring the smoother's step
+    ridge = 1e-7                                         # extra stiffness on the coarsest grid. A long thin part needs more: its inverse does not fit in 7 digits
 
     """Reusable solver. Call set_E(E) for a new material field, then solve(f)."""
 
@@ -245,7 +246,7 @@ class Elasticity:
             Ke = self.K[l].astype(float)
         np.add.at(A, (ed[:, :, None], ed[:, None, :]), Ke)
         d = np.diag(A).copy()
-        A[np.diag_indices_from(A)] += np.where(d > 1e-9 * d.max(), 1e-7 * d, d.max())
+        A[np.diag_indices_from(A)] += np.where(d > 1e-9 * d.max(), self.ridge * d, d.max())
         self.Ainv = spd_inverse(A).astype(self.dtype)
 
     def _vcycle(self, l, r):
@@ -271,10 +272,17 @@ class Elasticity:
         try:
             out = go()
         except RuntimeError:                             # the smoother's step was too bold for this design: measure it again from scratch
-            self.lam, self.careful = [None] * len(self.lam), 60
+            self.lam, self.careful, self.ridge = [None] * len(self.lam), 60, 1e-4
             self.set_E(self.E64)
             self.careful = 0
-            out = go()
+            try:
+                out = go()
+            except RuntimeError:                         # last resort: 16 digits
+                if self.dtype == np.float64:
+                    raise
+                self.dtype, self.lam = np.float64, [None] * len(self.lam)
+                self.set_E(self.E64)
+                out = go()
         self.its = max(i for _, i in out)
         return [u for u, _ in out]
 
@@ -292,10 +300,13 @@ class Elasticity:
         r = f - self.apply64(u) if u0 is not None else f.copy()
         n0 = np.linalg.norm(f)
         p = rz = None
-        its = 0
+        its, best, at = 0, np.inf, 0
         while np.linalg.norm(r) > tol * n0:
-            if its >= itmax:
-                raise RuntimeError(f"solver did not converge: residual {np.linalg.norm(r)/n0:.1e} after {itmax} iterations")
+            now = np.linalg.norm(r)
+            if now < best:
+                best, at = now, its
+            if its >= itmax or its - at > 60:            # out of rounds, or no closer for a long time
+                raise RuntimeError(f"solver did not converge: residual {np.linalg.norm(r)/n0:.1e} after {its} iterations")
             s = np.linalg.norm(r)
             z = self._vcycle(0, (r / s).astype(self.dtype)).astype(float) * s
             rzn = float(np.vdot(r, z))

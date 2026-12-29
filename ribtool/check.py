@@ -28,5 +28,5 @@ def write_job(folder, d):
         raise ValueError('Base infill must be between 0 and 30%.')
     geo.write_stl(folder / 'part.stl', t)
     job = dict(part='part.stl', load_certainty=0.5, start='stress_lines', floor=True, spread=False, wall_growth=True, update='balance', skin_support=0.03, base_infill=round(infill) / 100, mass_g=float(j['mass_g'] or 1),
-               fos=float(j['fos']), sized=bool(j.get('sized', True)), method=j.get('method', 'simp'), **{k: j[k] for k in ('fixed', 'loads', 'mode', 'quality', 'material', 'printer')})
+               fos=float(j['fos']), sized=bool(j.get('sized', True)), show='strength' if j.get('show') == 'strength' else 'weight', method=j.get('method', 'simp'), **{k: j[k] for k in ('fixed', 'loads', 'mode', 'quality', 'material', 'printer')})
     (folder / 'job.json').write_text(json.dumps(job), 'utf-8')

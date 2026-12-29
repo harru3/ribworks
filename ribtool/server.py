@@ -70,6 +70,8 @@ def progress(lines, mode):
             share, text = 0.77, 'Testing the finished ribs'
         elif l.startswith('comparing'):
             share, text = 0.87, 'Comparing with a thicker shell'
+        elif l.startswith('rival'):
+            share, text = 0.93, 'Testing normal prints of the same weight'
     return lo + (hi - lo) * share, text
 
 

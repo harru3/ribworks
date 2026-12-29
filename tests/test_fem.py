@@ -51,6 +51,18 @@ def test_multigrid_converges_on_high_contrast():
     assert s.its < 80
 
 
+def test_long_thin_arm_solves():
+    """It bends so easily that 7 digits are not enough: the solver has to notice and switch to 16."""
+    from ribengine import job as J
+    n, w, t = 92, 6, 3
+    shape, lv = fem.pad_shape((n, w, t)); part = np.zeros(shape, bool); part[:n, :w, :t] = True
+    free = np.zeros((3,) + tuple(s + 1 for s in shape), bool); free[:, :n + 1, :w + 1, :t + 1] = True; free[:, 0] = False
+    m = J.MATERIALS['PETG']; s = fem.Elasticity(shape, fem.element_stiffness(fem.d_matrix(m['nu'], m['z_stiffness']), 2.0), free, lv)
+    s.set_E(m['E'] * part.astype(float)); f = np.zeros(free.shape); f[1, n, :w + 1, :t + 1] = 1.0
+    u = s.solve_many([f], None, 1e-5, 200)[0]
+    assert np.linalg.norm(f * s.free64 - s.apply64(u)) < 2e-5 * np.linalg.norm(f)
+
+
 def test_block_inverse():
     a = np.random.default_rng(0).random((819, 819)); a = a @ a.T / 819 + np.eye(819)
     t = time.time(); i = fem.spd_inverse(a); print('819 dof inverse', round(time.time() - t, 2), 's')
