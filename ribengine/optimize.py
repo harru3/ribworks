@@ -358,3 +358,108 @@ def run(prob, iters=45, goal='stiffness', log=print, ramp=True, x0=None, skip=No
         x = np.zeros_like(x)
         x[m] = new
     return prob.smooth(x)                                  # smooth field: trimming it thins ribs evenly
+
+
+def lightest(prob, iters, fos, check, log=print, polish=24, move=0.15):
+    """The least plastic that keeps every spot at `fos` or better.
+    1. Continuation: start as even grey with no penalty and raise it slowly, so struts can form before grey is punished. The
+       weight follows the safety factor, and stress only pulls on the layout when a spot comes close to the limit.
+    2. Polish: work on the printable design itself, moving its surfaces. Every try is checked for real; one that is no better
+       is taken back and the next is half as bold. The lightest try that passes is returned."""
+    x = np.maximum(np.where(prob.inner, prob.vmax, 0.0), prob.least)
+    rate, last, push, low = move, None, 0.0, float(prob.least.sum() / prob.n) + 0.01
+    for it in range(iters):
+        ph = it / iters
+        prob.p = min(P_STIFF, 1 + 2 * ph / 0.7)
+        beta = [1, 2, 4, 8, 16, 32][min(int(max(ph - 0.4, 0) * 10), 5)]
+        rho = prob.density(x, beta)
+        _, d = prob.objective(rho, max(push, 0.01), tol=3e-3)
+        peak = fos * max(float(check(prob.u[i], np.where(rho > 0.5, np.where(prob.wall, rho, 1.0), 0.0)).max()) for i in prob.strength_loads)
+        if ph >= 0.3:
+            prob.enforce_floor()
+            push = 0.5 * push + 0.5 * prob.push * float(np.clip((peak - 0.7) / 0.3, 0, 1))
+            prob.vmax = float(np.clip(prob.vmax * np.clip(peak ** 0.4, 0.94, 1.06), low, 0.9))
+        if last:
+            rate = float(np.clip(rate * (0.7 if peak > 1.15 * last else 1.08), 0.04, move))
+        last = peak
+        log(f"  step {it + 1:3d}/{iters}  objective {peak:6.3f}  material {prob.vmax * 100:5.1f}% of the part")
+        x = balance(prob, x, prob.chain(d), beta, rate)
+    field = prob.smooth(x)
+    prob.p, bold, best, kept = 1.0, 0.25, None, None
+    n = prob.vmax * prob.n
+    for it in range(polish):
+        s, shift = surface_cut(prob, field, n)
+        J, g = printed(prob, s, check)
+        used, peak = float(s.sum()), fos * J
+        merit = used * peak ** 0.6                       # about the plastic it would need at the limit
+        if peak <= 1 and (kept is None or used < kept[0]):
+            kept = used, s
+        good = best is None or merit < best[0]
+        log(f"  polish {it + 1:2d}/{polish}  safety {fos / peak:6.2f}  material {used / prob.n * 100:5.1f}%  {'kept' if good else 'taken back'}")
+        if good:
+            best, bold = (merit, field, used, peak, g, shift), min(1.3 * bold, 0.25)
+        else:
+            bold *= 0.5
+        _, field, used, peak, g, shift = best
+        edge = np.abs(field + shift - 0.5) < 0.3
+        gain = np.where(prob.wall, -g, prob.filt(-g))
+        ref = max(float(np.median(gain[edge & prob.inner])), 1e-12 * float(np.abs(gain).max()))
+        turn = np.where(gain > 0, np.clip(0.5 * np.log(np.maximum(gain, 1e-300) / ref), -1, 1), -1.0)
+        field = np.where(prob.inner, np.clip(field + shift + bold * np.where(prob.wall, turn, prob.filt(turn)), -0.5, 1.5), 0.0)
+        n = float(np.clip(used * np.clip((1.02 * peak) ** 0.5, 0.92, 1.08) ** max(bold / 0.25, 0.2), prob.least.sum() + 1, 0.95 * prob.n))
+    s = best[1]
+    for _ in range(6):                                   # nothing passed yet: more of the best one until it does
+        if kept:
+            break
+        n = min(max(n, best[2]) * 1.05, 0.97 * prob.n)
+        t, _ = surface_cut(prob, best[1], n)
+        prob.s.set_E(prob.modulus(t))
+        prob.u = prob.s.solve_many(prob.loads, prob.u, 1e-3)
+        s, peak = t, fos * max(float(check(prob.u[i], t).max()) for i in prob.strength_loads)
+        log(f"  polish more   safety {fos / peak:6.2f}  material {t.sum() / prob.n * 100:5.1f}%")
+        if peak <= 1:
+            kept = float(t.sum()), t
+    return kept[1] if kept else s
+
+
+def surface_cut(prob, field, target):
+    """The printable design with `target` voxels of plastic whose surface follows the field. Returns it and the shift used."""
+    core = prob.inner & ~prob.wall
+
+    def make(t):
+        w = np.clip(field + t, 0, 1) * prob.wall
+        w = np.maximum(prob.walls(np.maximum(w, prob.least)), prob.least)
+        s = core & (field + t > 0.5)
+        if prob.over:
+            for k in range(1, s.shape[2]):
+                b = np.pad(s[:, :, k - 1] | prob.wall[:, :, k - 1], 1)
+                s[:, :, k] &= b[1:-1, 1:-1] | b[:-2, 1:-1] | b[2:, 1:-1] | b[1:-1, :-2] | b[1:-1, 2:]
+        return np.where(prob.wall, w, s.astype(float))
+    lo, hi = -2.0, 2.0
+    for _ in range(26):
+        t = (lo + hi) / 2
+        lo, hi = (lo, t) if make(t).sum() > target else (t, hi)
+    return make(lo), lo
+
+
+def printed(prob, s, check, stiff=0.3):
+    """How close a printable design comes to breaking, and which way plastic helps: d(peak stress + a little bending)/d(plastic)."""
+    from .fem import gather, scatter
+    shape, sl = s.shape, prob.s.sl[0]
+    prob.s.set_E(prob.modulus(s))
+    prob.u = prob.s.solve_many(prob.loads, prob.u, 2e-3)
+    prob.flexes = [float((f * u).sum()) for f, u in zip(prob.loads, prob.u)]
+    dE = prob.E0 * (1 - prob.emin)
+    bend = sum(w * f for w, f in zip(prob.w, prob.flexes))
+    grad = -stiff * dE * prob.s.energies(prob.u, prob.w) / bend
+    fs = [check(prob.u[i], s) for i in prob.strength_loads]
+    top = max(f.max() for f in fs)
+    S = sum(((f / top) ** 12).sum() for f in fs)
+    for f, i in zip(fs, prob.strength_loads):
+        U = gather(prob.u[i], sl)
+        plain, g = failure_terms((prob.DB @ U.T) * prob.E0, prob.mat)
+        k = np.where(f > 0, f / np.maximum(plain, 1e-12), 0)            # what the check makes of this voxel, held constant
+        dsig = g / np.maximum(plain, 1e-12) * k * (f / top) ** 11 / S / top
+        lam = prob.s.solve(-scatter((prob.DB.T @ (dsig * prob.E0)).T, shape, sl), None, 1e-2)
+        grad += dE * np.einsum('ij,ij->i', gather(lam, sl) @ prob.s.KE64, U)
+    return top, grad.reshape(shape)

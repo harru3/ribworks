@@ -149,3 +149,13 @@ block 82 g, seven runs each at 81.8-82.3 g, 3.01-3.67 (mean 3.27) / 3.65-3.87 (m
 SIMP on the block lands on quite different designs depending on tiny weight changes and even the ORDER in which the load's triangles are listed (same part, same holes; repeats are identical). Not tracked down.
 Other goals: bracket safety 8.79 / 8.48, toughness 1.59 / 1.41, lightest for safety 7 25.7 / 28.0 g; block safety 20.3 / 24.5 (an ordinary print: 28.5). SIMP stays the default.
 Time at medium, stiffness: block about 125 / 90 s. Bambu slices the block at 80.7 g for 82.0, 3 h 13 min.
+
+## Safety check, baseline and the strength/weight goal (2026-12-28, 5.18)
+The old check skipped wall voxels less than half full, so some ordinary shells looked up to twice as strong as they are. `job.Breaking` now judges
+every bit of wall as a thin layer on the outer side of its voxel. Block 60 g, 1.73 mm shell on 5% infill, voxels 1.25 / 1.0 / 0.8 mm: old 14.0 / 7.0 / 6.4,
+new 9.0 / 7.2 / 6.4. Thin walls still score high on big voxels. Infill is taken never to break. Strength numbers above this section used the old check.
+Baseline: as many walls as fit, 1.2 mm top and bottom (was 0.9), 10% gyroid.
+Goals on the page: stiffness, strength/weight (lightest design that reaches a minimum safety factor), toughness. Homogenization only for stiffness.
+Strength goal at equal weight, old check, block 60 / 83 / 120 g and bracket 30 g: today 5.4 / 9.1 / 11.0 / 9.6; continuation (even grey start, penalty 1 to 3)
+8.9 / 15.2 / 27.6 / 7.5; from the stiffness design 8.5 / 18.6 / 24.7 / 8.6; stiffness method 9.4 / 17.0 / 38.4 / 7.2.
+`optimize.lightest` (goal "light") is an experiment: weight as the goal, safety as a limit, continuation, then a polish of the printable design. The page does not use it.

@@ -31,6 +31,28 @@ def test_baseline_print_has_the_right_mass():
         last = walls
 
 
+def test_thin_wall_layers_are_judged_too():
+    from types import SimpleNamespace
+    from ribengine import fem
+    part = np.zeros((14, 14, 8), bool); part[1:13, 1:13, 1:7] = True
+    mat = dict(J.MATERIALS['PLA']); D = fem.d_matrix(mat['nu'], 1.0); h = 1.25
+    C = J.Breaking(SimpleNamespace(part=part, near=np.zeros_like(part), D=D, h=h, mat=mat, sl=fem._nslices(part.shape)))
+    x = np.stack(np.meshgrid(*[np.arange(n + 1.) * h for n in part.shape], indexing='ij'))
+    e, nu, mid = 1e-3, mat['nu'], (6, 6, 6)              # mid: a voxel in the middle of the top face, outward = +z
+    share = lambda w: np.where(np.arange(8) == 6, w, 1.0) * part
+    pull = np.stack([e * x[0], -nu * e * x[1], -nu * e * x[2]])          # stretched along the layer: plain E times strain
+    for w in (.1, .4, .7, 1.):
+        got = C(pull, share(w)).reshape(part.shape)[mid]
+        assert abs(got - mat['E'] * e / mat['strength_xy']) < 1e-6
+    push = np.stack([0 * x[0], 0 * x[0], -e * x[2]])     # pressed through the layer: it only feels what the soft voxel passes on
+    thin, full = (C(push, share(w)).reshape(part.shape)[mid] for w in (.2, 1.))
+    assert abs(thin - .2 * full) < .02 * full
+    C.D = fem.d_matrix(0.0, 1.0)                        # no sideways squeeze, so the answer is simple
+    z0 = 4 * h; bend = np.stack([e * x[0] * (x[2] - z0), 0 * x[0], -e * x[0] ** 2 / 2])      # strain grows with height
+    inner, outer = (C(bend, share(w)).reshape(part.shape)[mid] for w in (1., .2))
+    assert abs(outer / inner - (6.9 * h - z0) / (6.5 * h - z0)) < .02   # a thin layer sits further out than a full voxel
+
+
 if __name__ == '__main__':
     for k, v in list(globals().items()):
         if k.startswith('test_'):

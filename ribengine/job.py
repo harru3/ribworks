@@ -137,7 +137,7 @@ def gyroid_ratio(vf):
 
 
 SOLVER = fem.Elasticity                                 # web/worker.mjs swaps in the graphics-chip version
-LINE_MM, BASE_FILL = 0.45, 0.10
+LINE_MM, BASE_FILL, TOP_MM = 0.45, 0.10, 1.2           # the baseline: walls 0.45 mm wide, 10% gyroid, a good top and bottom
 
 
 def _depth(part, axes):
@@ -163,17 +163,59 @@ def _fill_from_outside(part, d, base, fraction, fill):
 
 
 def normal_print(part, outer, thin, fraction, h):
-    """The baseline: an ordinary print of the same mass, i.e. x walls and 10% gyroid with a thin top and bottom.
-    `fraction` is how full the part is. Returns (stiffness relative to solid, solid voxels, wall count x)."""
-    w, t, fill = _fill_from_outside(part, _depth(part, (0, 1)), thin * outer, fraction, BASE_FILL)
-    return w + (part - w) * gyroid_ratio(fill), part & ((w > 0.5) | outer), max(1, round(max(t, thin) * h / LINE_MM))
+    """The baseline: an ordinary print of the same mass, i.e. as many walls as fit, 10% gyroid and a 1.2 mm top and bottom.
+    `fraction` is how full the part is. Returns (stiffness relative to solid, share of each voxel that is wall, wall count x)."""
+    base = np.maximum(thin * outer, np.clip(TOP_MM / h - _depth(part, (2,)) + 1, 0, 1) * part)
+    if base.sum() > (fraction - BASE_FILL) / (1 - BASE_FILL) * part.sum():         # too light for a good top: a thin one
+        base = thin * outer
+    w, t, fill = _fill_from_outside(part, _depth(part, (0, 1)), base, fraction, BASE_FILL)
+    return w + (part - w) * gyroid_ratio(fill), w, max(1, round(max(t, thin) * h / LINE_MM))
 
 
 def shell_print(part, outer, fraction, h, fill=0.10):
     """The rival to beat: walls, top and bottom all equally thick around gyroid, at the same mass.
-    Returns (stiffness relative to solid, solid voxels, shell thickness in mm)."""
+    Returns (stiffness relative to solid, share of each voxel that is shell, shell thickness in mm)."""
     w, t, fill = _fill_from_outside(part, _depth(part, (0, 1, 2)), 0.0, fraction, fill)
-    return w + (part - w) * gyroid_ratio(fill), part & ((w > 0.5) | outer), t * h
+    return w + (part - w) * gyroid_ratio(fill), w, t * h
+
+
+class Breaking:
+    """How close every voxel comes to breaking under one displacement field: 1 = breaks. Infill is taken never to break.
+    A voxel that is only partly wall is judged as what it stands for, a thin layer on its outer side: the strain along the
+    layer is the voxel's, taken at the depth of the layer; the stress through it is what the voxel as a whole passes on."""
+
+    def __init__(self, q):
+        self.D, self.h, self.E, self.mat, self.sl = q.D, q.h, q.mat['E'], q.mat, q.sl
+        self.on = (q.part & ~q.near).reshape(-1)
+        p, n = np.pad(q.part.astype(float), 2), 0
+        for o in np.ndindex(5, 5, 5):                    # outward direction: away from the plastic around the voxel
+            o = np.array(o) - 2
+            n = n - np.multiply.outer(o / max(o @ o, 1), p[tuple(slice(2 + a, 2 + a + m) for a, m in zip(o, q.part.shape))])
+        n = n.reshape(3, -1)
+        self.n = n / np.maximum(np.linalg.norm(n, axis=0), 1e-9)
+
+    def __call__(self, u, share, soft=0.0):
+        w = np.asarray(share, float).reshape(-1)
+        out, U = np.zeros(w.size), fem.gather(u, self.sl)
+        full = self.on & (w >= 0.98)
+        out[full] = opt.failure_terms(self.D @ fem.centroid_B(self.h) @ U[full].T * self.E, self.mat)[0]
+        i = np.flatnonzero(self.on & (w > 0.02) & ~full)
+        if len(i):
+            w, n, u, x = w[i], self.n[:, i], U[i], (0.5, 0.5, 0.5)
+            far = (1 - w) / 2 / np.maximum(np.abs(n).max(0), 1e-9)
+            e, B0 = fem.centroid_B(self.h) @ u.T, fem.centroid_B(self.h)
+            mean = self.D @ e * w                        # stress the voxel passes on, relative to the solid modulus
+            for a in range(3):
+                y = np.array(x); y[a] = 1.0
+                e = e + (fem._grad_to_B(fem.shape_grad(tuple(y))) / self.h - B0) @ u.T * (2 * far * n[a])
+            z = np.zeros_like(n[0])                      # N turns stress (xx yy zz yz xz xy) into the pull on the layer's face
+            N = np.array([[n[0], z, z, z, n[2], n[1]], [z, n[1], z, n[2], z, n[0]], [z, z, n[2], n[1], n[0], z]])
+            A = np.einsum('aik,ij,bjk->kab', N, self.D, N)
+            gap = np.einsum('aik,ik->ka', N, mean - self.D @ e)
+            jump = np.linalg.solve(A, gap[..., None])[..., 0]
+            e = e + np.einsum('aik,ka->ik', N, jump)
+            out[i] = opt.failure_terms(self.D @ e * self.E, self.mat)[0]
+        return out
 
 
 def longest_bridge(solid, h):
@@ -197,8 +239,8 @@ def prepare(path, voxel=None, iters=None, goal=None, log=print, **override):
     job = json.loads(path.read_text(encoding='utf-8'))
     job.update({k: v for k, v in dict(voxel_mm=voxel, iterations=iters, goal=goal, **override).items() if v is not None})
     h, goal, cert = job.get('voxel_mm', 1.0), job.get('goal', 'stiffness'), float(job.get('load_certainty', 0.5))
-    if goal not in ('stiffness', 'strength', 'toughness'):
-        raise ValueError('goal must be "stiffness", "strength" or "toughness"')
+    if goal not in ('stiffness', 'strength', 'toughness', 'light'):
+        raise ValueError('goal must be "stiffness", "strength", "toughness" or "light"')
     mat = {**MATERIALS[job['material']], **job.get('material_overrides', {})}
     tris = geo.read_stl(path.parent / job['part'])
     if geo.open_edges(tris):
@@ -344,11 +386,13 @@ def run_job(path, voxel=None, iters=None, goal=None, out=None, log=print, **over
         w = homog.Walls({k: z[k] for k in z.files}, part, org, h, job['spacing_mm'], max(1.25 * h, job.get('skin_mm', 0.9)))
         rho = np.where(skin, np.clip(np.maximum(w.skin / h, least), 0, 1), w.field())
         x0 = np.where(skin, rho, np.where(core, np.clip((rho - 0.35) / 0.3, 0.02, 0.95), 0.0))
-    rho = rho if job.get('pattern') and not n_it else opt.run(prob, n_it, goal, log, job.get('ramp', True), x0, job.get('skip'), job.get('update', 'mma'), job.get('move', 0.15)) if n_it else prob.smooth(x0)
+    check = Breaking(q)
+    light = opt.lightest(prob, n_it, float(job['fos']), check, log, job.get('polish_steps', 24)) if goal == 'light' else None
+    rho = light if goal == 'light' else rho if job.get('pattern') and not n_it else opt.run(prob, n_it, goal, log, job.get('ramp', True), x0, job.get('skip'), job.get('update', 'mma'), job.get('move', 0.15)) if n_it else prob.smooth(x0)
     want = rf * part.sum()                              # hit the mass of the smooth mesh, not of the voxels
     n = want
-    for _ in range(1 if job.get('ideal') else 4):
-        solid = opt.cut_to_solid(rho, part, np.zeros_like(part), n, job.get('self_supporting', True) and not job.get('ideal'), wall, least)
+    for _ in range(1 if job.get('ideal') or goal == 'light' else 4):
+        solid = light if goal == 'light' else opt.cut_to_solid(rho, part, np.zeros_like(part), n, job.get('self_supporting', True) and not job.get('ideal'), wall, least)
         cav = geo.cavity_surface(np.where(part, solid, 1.0), org, h)
         mass = (vol + (1 - b) * geo.volume(cav)) * dens
         n = np.clip(n + (target - mass) / (1 - b) / dens / h ** 3 / scale, least.sum() + 0.3 * (want - least.sum()), 1.7 * want)
@@ -364,12 +408,13 @@ def run_job(path, voxel=None, iters=None, goal=None, out=None, log=print, **over
     us, c = flex(mat['E'] * np.where(part, soft_ + (1 - soft_) * solid, 0.0), every)
     _, cu = flex(infill(b + (1 - b) * frac), every)
 
-    def peaks(disp, where):                              # how close each of the user's loads comes to breaking the part
-        return [float(opt.failure_terms((DB @ fem.gather(disp[i], sl).T) * mat['E'], mat)[0][(where & ~near).reshape(-1)].max()) for i in user]
+
+    def peaks(disp, share):                              # how close each of the user's loads comes to breaking the part
+        return [float(check(disp[i], share).max()) for i in user]
 
     def crack_energy(flexes, peak):                      # mJ put in before the first crack; does not depend on the size of the load
         return np.array([0.5 * f / p ** 2 for f, p in zip(flexes, peak)])
-    mine = peaks(us, part & ((solid > 0.5) | skin))
+    mine = peaks(us, solid)
     peak, tough = max(mine), crack_energy([c[i] for i in user], mine)
     tough_vs, tough_r, rival_t = 0.0, 0.0, None
     e_base, base_solid, walls = normal_print(part, skin, thin, b + (1 - b) * frac, h)
