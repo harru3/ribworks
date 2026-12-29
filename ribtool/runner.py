@@ -8,7 +8,7 @@ import sys
 
 import ribengine  # noqa: F401  (sets thread limits before NumPy loads)
 from ribengine import geometry as geo
-from ribengine import homog
+from ribengine import homog, limit
 from ribengine.job import MATERIALS, lightest_plain, prepare, run_job
 from ribtool import bambu
 
@@ -51,7 +51,11 @@ def lightest(path, job, h, folder, say):
     fos, b = float(job['fos']), job['base_infill']
     solid = geo.volume(geo.read_stl(path.parent / 'part.stl')) * MATERIALS[job['material']]['density'] / 1000
     q = prepare(path, h, log=lambda s: None, skin_mm=SKIN, mass_g=0.93 * solid)
-    plain, best = lightest_plain(q, fos, say)
+    whole = job.get('method') == 'limit'                 # plastic limit design: judged by the load the whole part carries
+    if whole:
+        plain, best = limit.lightest_plain(q, prepare(path, 2 * h, log=lambda s: None, skin_mm=SKIN, mass_g=0.93 * solid), fos, say)
+    else:
+        plain, best = lightest_plain(q, fos, say)
     room = q.solid_g - q.skin_g
     start = plain['mass_g'] if plain else q.skin_g + 0.45 * room     # where to begin; the solver moves away from it by itself
     start = min(max(start, q.skin_g + (b + (1 - b) * 0.12) * room), q.skin_g + 0.8 * room)
@@ -69,6 +73,9 @@ def main(folder):
     job = json.loads(path.read_text('utf-8'))
     say = lambda s: print(s, flush=True)
     tris = geo.read_stl(folder / 'part.stl')
+    if job.get('method') == 'limit' and (job['mode'] != 'weight' or len(job['loads']) > 1):
+        job['method'], job['several_loads'] = 'simp', len(job['loads']) > 1      # plastic limit design knows one load so far
+        path.write_text(json.dumps(job), 'utf-8')
     h = detail(tris, job['quality'])
     big = detail(tris, 'medium')
     pattern = job.get('method') == 'homogenization' and job['mode'] != 'weight'
@@ -102,7 +109,7 @@ def main(folder):
             say(f"{goal} method: safety factor {tries[-1][0]['safety_factor_uncalibrated']:.1f}")
         r, best = max(tries, key=lambda t: t[0]['crack_energy_mJ' if job['mode'] == 'toughness' else 'safety_factor_uncalibrated'])
         out = pathlib.Path(best).rename(folder / 'out')
-    r.update(mode=job['mode'], method=job.get('method', 'simp'), sized=job.get('sized', True), fos=float(job['fos']), volume_mm3=geo.volume(tris))
+    r.update(mode=job['mode'], method=job.get('method', 'simp'), several_loads=job.get('several_loads', False), sized=job.get('sized', True), fos=float(job['fos']), volume_mm3=geo.volume(tris))
     if job.get('printer'):
         say('slicing in Bambu Studio to check the file')
         try:

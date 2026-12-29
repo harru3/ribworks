@@ -1,6 +1,6 @@
 # Strength method: plastic limit design (draft, 2026-12-29)
 
-Code: `ribengine/limit.py`, tests: `tests/test_limit.py`. Not used by the app yet. Simulation only, nothing printed.
+Code: `ribengine/limit.py`, tests: `tests/test_limit.py`. In the app since 5.20 for the strength/weight goal with one load. Simulation only, nothing printed.
 
 **Rule:** a part fails when it cannot carry more load, not when its worst cube first reaches the limit.
 Find the stress pattern that balances the load, stays inside the strength everywhere, and needs the least plastic.
@@ -12,6 +12,14 @@ This is a convex problem before the "solid or empty" step: one best answer, no b
    Plastic with nothing under it at 45 degrees gets dearer too, and the app's overhang rule makes the final cut.
 4. Score the finished part separately (`limit.capacity`): "proven" (a balanced stress pattern was found) and "estimate" (where the solver is heading).
 5. Holds and loads: skip a zone of a fixed size in mm (4), never a number of cubes.
+
+## In the app: least weight for a safety factor
+The load is fixed at yours times the safety factor and the weight comes out as the answer. It is laid out on cubes twice as big first, then
+cleaned up at full detail: faster, and it fixes the 60 g failure below (17 to 30). The finished ribs are tested and the aim corrected until they hold.
+The lightest normal print (2 to 22 walls, 5 to 20% infill) is judged the same way. Several loads still use the old worst-spot method.
+
+Example block, 200 N, in the browser: safety factor 40 takes 70.7 g with ribs and 130.1 g without (46% lighter, about 4 min at medium detail).
+At a safety factor of 6 a normal print wins (40.6 against 44.7 g). Flat bracket at 12: about 22 g against 30.0 g.
 
 ## Block at every weight, overhangs included (1.25 mm cubes, PLA, one load)
 Load carried, as a multiple of the 200 N test load. Solver estimates for comparing designs, not safe loads: the proven part is lower, often by a third to a half.
@@ -30,7 +38,7 @@ Ribs from the older methods weigh 1 to 5% less than listed.
 
 - 83 to 200 g: 1.7 to 2.5 times the best shell, and 10 to 44% above the stiffness method.
 - 60 g: it fails. 17 against 29 for the stiffness method, far below the possible 48. Too little plastic is left for full struts after the solid-or-empty step.
-- 230 g and up: the part is nearly solid, so methods meet. The solid block carries about 180.
+- 230 g: still 31% above the best shell. 260 g: the part is nearly solid, so methods meet. The solid block carries about 180.
 
 ## First tests: block, 83 g PLA, 200 N, one load, no overhang rule
 Score vs cube size (2.25 mm shell, 10% infill): 25.7 / 27.4 / 27.5 / 26.4 at 2.5 / 2 / 1.5 / 1.25 mm. Old worst-cube score: 22.1 at 2, 16.4 at 1.25.

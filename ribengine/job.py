@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import export, homog, fem, geometry as geo, optimize as opt, stresslines, viewer
+from . import export, homog, fem, geometry as geo, limit, optimize as opt, stresslines, viewer
 
 # Typical printed values, NOT measured on your printer. Replace with your own test-coupon results. Sources: NOTES.md, Materials.
 MATERIALS = {
@@ -418,7 +418,8 @@ def run_job(path, voxel=None, iters=None, goal=None, out=None, log=print, **over
     n_it, x0 = job.get('iterations', 45), None
     if str(job.get('start')).startswith('ideal') or job.get('polish'):
         raise ValueError('the ideal start and polish trials were removed with the one-voxel skin; see git history')
-    if job.get('start') == 'stress_lines':
+    whole = goal == 'light' and job.get('method') == 'limit'      # judged by the load the whole part carries, not by its worst spot
+    if job.get('start') == 'stress_lines' and not whole:
         us, _ = flex(infill(full), every[:-1], 1e-3)       # every direction, not only the design load
         web, lines = stresslines.layout([(DB @ fem.gather(v, sl).T).reshape((6,) + part.shape) for v in us], core,
                                         (rf * part.sum() - least.sum()) * (1 if n_it else 1.35))   # unrefined: leave some to trim
@@ -438,7 +439,11 @@ def run_job(path, voxel=None, iters=None, goal=None, out=None, log=print, **over
         rho = np.where(skin, np.clip(np.maximum(w.skin / h, least), 0, 1), w.field())
         x0 = np.where(skin, rho, np.where(core, np.clip((rho - 0.35) / 0.3, 0.02, 0.95), 0.0))
     check = Breaking(q)
-    light = opt.lightest(prob, n_it, float(job['fos']), check, log, job.get('polish_steps', 24), x0=None if n_it else x0) if goal == 'light' else None
+    if whole:
+        big = prepare(path, 2 * h, goal=goal, log=lambda s: None, **override)
+        light, held_load = limit.lightest(q, big, float(job['fos']), b, log)
+    else:
+        light = opt.lightest(prob, n_it, float(job['fos']), check, log, job.get('polish_steps', 24), x0=None if n_it else x0) if goal == 'light' else None
     rho = light if goal == 'light' else rho if job.get('pattern') and not n_it else opt.run(prob, n_it, goal, log, job.get('ramp', True), x0, job.get('skip'), job.get('update', 'mma'), job.get('move', 0.15)) if n_it else prob.smooth(x0)
     want = rf * part.sum()                              # hit the mass of the smooth mesh, not of the voxels
     n = want
@@ -500,6 +505,8 @@ def run_job(path, voxel=None, iters=None, goal=None, out=None, log=print, **over
                safety_factor_uncalibrated=round(1 / peak, 2), safety_factor_baseline=round(safe_o, 2), safety_factor_shell=round(safe_h, 2), rival=rival, safety_factor_rival=round(safe_r, 2), shell_mm=round(shell_mm, 2), baseline=f'{walls} walls, {min(BASE_FILL, b + (1 - b) * frac):.0%} infill', longest_internal_bridge_mm=longest_bridge(part & ((solid > 0.5) | skin), h),
                crack_energy_mJ=round(float(tough.min()), 1), crack_energy_rival=round(float(tough_r), 1), toughness_vs_rival=round(float(tough_vs), 3), rival_toughness=rival_t,
                open_edges=geo.open_edges(full), seconds=round(time.time() - t0))
+    if whole:
+        rep.update(safety_factor_first_spot=rep['safety_factor_uncalibrated'], safety_factor_uncalibrated=round(held_load, 2))
     (out / 'report.json').write_text(json.dumps(rep, indent=2), encoding='utf-8')
     viewer.write(out / 'view.html', tris, cav, rep)
     return rep, out

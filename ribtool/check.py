@@ -19,7 +19,7 @@ def write_job(folder, d):
         raise ValueError('Add at least one hold and one load.')
     if j['mode'] not in ('stiffness', 'strength', 'toughness', 'weight') or j['quality'] not in ('quick', 'medium', 'fine') or j['material'] not in MATERIALS:
         raise ValueError('Unknown setting.')
-    if j.get('method', 'simp') not in ('simp', 'homogenization'):
+    if j.get('method', 'simp') not in ('simp', 'homogenization', 'limit'):
         raise ValueError('Unknown setting.')
     if j['mode'] == 'weight' and not j.get('sized', True):
         raise ValueError('Lightest needs a force on every load.')
