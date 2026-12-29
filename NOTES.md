@@ -158,4 +158,10 @@ Baseline: as many walls as fit, 1.2 mm top and bottom (was 0.9), 10% gyroid.
 Goals on the page: stiffness, strength/weight (lightest design that reaches a minimum safety factor), toughness. Homogenization only for stiffness.
 Strength goal at equal weight, old check, block 60 / 83 / 120 g and bracket 30 g: today 5.4 / 9.1 / 11.0 / 9.6; continuation (even grey start, penalty 1 to 3)
 8.9 / 15.2 / 27.6 / 7.5; from the stiffness design 8.5 / 18.6 / 24.7 / 8.6; stiffness method 9.4 / 17.0 / 38.4 / 7.2.
-`optimize.lightest` (goal "light") is an experiment: weight as the goal, safety as a limit, continuation, then a polish of the printable design. The page does not use it.
+
+## Strength/weight uses the new solver (2026-12-29, 5.19)
+`optimize.lightest` (goal "light"): weight is the goal, safety a limit; continuation, then a polish of the printable design.
+Compared with `job.lightest_plain`, the lightest ordinary print that is as safe: 2 to 22 walls, a 1.2 mm top or an even shell, 5 to 20% infill.
+Safety check: slivers of wall behind a fuller voxel are averaged with it. In 5.18 they gave false weak spots in inside corners (block, 1.5 mm voxels:
+3 walls 18.4, 4 walls 8.0). Scores now rise with wall thickness, but still depend on voxel size (block shell 2.25 mm, 10%: 20.6 / 16.4 / 9.6 at 1.5 / 1.25 / 1.0 mm).
+Not settled: block at safety 20 is about a tie at quick detail (normal 85 g, ours 88 g). The bracket was not rerun with this check.

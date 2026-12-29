@@ -9,7 +9,7 @@ import sys
 import ribengine  # noqa: F401  (sets thread limits before NumPy loads)
 from ribengine import geometry as geo
 from ribengine import homog
-from ribengine.job import MATERIALS, prepare, run_job
+from ribengine.job import MATERIALS, lightest_plain, prepare, run_job
 from ribtool import bambu
 
 VOXELS = {'quick': 75_000, 'medium': 130_000, 'fine': 240_000}
@@ -47,47 +47,20 @@ def limits(job_path, h):
 
 
 def lightest(path, job, h, folder, say):
-    """The lightest thick shell that reaches the safety factor (quick to check), then ribs, if they can do it with less."""
+    """The lightest ribbed design that reaches the safety factor, and the lightest ordinary print that does, to compare with."""
     fos, b = float(job['fos']), job['base_infill']
-    skin, solid = limits(path, h)
-    floor, cap = b + (1 - b) * 0.03 + 0.03, 0.85
-    seen = []
-
-    def attempt(s, kind, log=lambda t: None, name='search', **k):
-        if kind == 'ribs' and job.get('method') == 'homogenization':
-            r, out = max(walls(path, h, ('strength', 'stiffness'), folder / 'walls', log, mass_g=skin + s * (solid - skin), **k), key=lambda t: t[0]['safety_factor_uncalibrated'])
-            shutil.rmtree(folder / name, ignore_errors=True)         # an earlier attempt
-            return r, pathlib.Path(out).rename(folder / name)
-        r, out = run_job(path, h, 0 if kind == 'shell' else STEPS[job['quality']], 'stiffness' if kind == 'shell' else 'strength', folder / name,
-                         log=log, skin_mm=SKIN, start='shell', mass_g=skin + s * (solid - skin), **k)
-        return r, out
-
-    def passes(s, kind):
-        r, _ = attempt(s, kind, compare=False)
-        seen.append(r['safety_factor_uncalibrated'])
-        say(f"search {len(seen)}: {kind} at {r['mass_g']:.1f} g gives a safety factor of {seen[-1]:.1f}")
-        return seen[-1] >= fos
-    best, lo, hi, s = None, floor, cap, floor
-    for _ in range(8):
-        if passes(s, 'shell'):
-            best = hi = s
-        else:
-            lo = s
-        if best == floor or hi / lo < 1.05:
-            break
-        s = cap if best is None and s == floor else math.sqrt(lo * hi)
-        if best is None and lo == cap:
-            break
-    kind = 'shell'
-    for _ in range(3):
-        s = max(floor, 0.85 * best) if best else cap
-        if best == floor or not passes(s, 'ribs'):
-            break
-        best, kind = s, 'ribs'
-    if best is None:
-        raise ValueError(f'No weight reaches a safety factor of {fos:g} here. The best found was {max(seen):.1f}. Lower the load or the safety factor.')
-    r, out = attempt(best, kind, say, 'out')
-    return r, out, best <= floor + 1e-9
+    solid = geo.volume(geo.read_stl(path.parent / 'part.stl')) * MATERIALS[job['material']]['density'] / 1000
+    q = prepare(path, h, log=lambda s: None, skin_mm=SKIN, mass_g=0.93 * solid)
+    plain, best = lightest_plain(q, fos, say)
+    room = q.solid_g - q.skin_g
+    start = plain['mass_g'] if plain else q.skin_g + 0.45 * room     # where to begin; the solver moves away from it by itself
+    start = min(max(start, q.skin_g + (b + (1 - b) * 0.12) * room), q.skin_g + 0.8 * room)
+    del q
+    r, out = run_job(path, h, STEPS[job['quality']], 'light', folder / 'out', log=say, skin_mm=SKIN, start=None, mass_g=start)
+    if r['safety_factor_uncalibrated'] < fos and not plain:
+        raise ValueError(f"No weight reaches a safety factor of {fos:g} here. The best found was {max(best, r['safety_factor_uncalibrated']):.1f}. Lower the load or the safety factor.")
+    r['plain'] = plain
+    return r, out
 
 
 def main(folder):
@@ -98,12 +71,11 @@ def main(folder):
     tris = geo.read_stl(folder / 'part.stl')
     h = detail(tris, job['quality'])
     big = detail(tris, 'medium')
-    pattern = job.get('method') == 'homogenization'
+    pattern = job.get('method') == 'homogenization' and job['mode'] != 'weight'
     twice = not pattern and job['mode'] == 'stiffness' and job['quality'] == 'fine' and h < big
     say(f'detail {h:g} mm, skin {min(h, SKIN):g} mm' + (f', first at {big:g} mm' if twice else ''))
-    at_min = False
     if job['mode'] == 'weight':
-        r, out, at_min = lightest(path, job, h, folder, say)
+        r, out = lightest(path, job, h, folder, say)
     else:
         skin, solid = limits(path, h)
         low = skin + (job['base_infill'] + 0.05) * (solid - skin)
@@ -130,7 +102,7 @@ def main(folder):
             say(f"{goal} method: safety factor {tries[-1][0]['safety_factor_uncalibrated']:.1f}")
         r, best = max(tries, key=lambda t: t[0]['crack_energy_mJ' if job['mode'] == 'toughness' else 'safety_factor_uncalibrated'])
         out = pathlib.Path(best).rename(folder / 'out')
-    r.update(mode=job['mode'], method=job.get('method', 'simp'), sized=job.get('sized', True), fos=float(job['fos']), at_minimum=at_min, volume_mm3=geo.volume(tris))
+    r.update(mode=job['mode'], method=job.get('method', 'simp'), sized=job.get('sized', True), fos=float(job['fos']), volume_mm3=geo.volume(tris))
     if job.get('printer'):
         say('slicing in Bambu Studio to check the file')
         try:

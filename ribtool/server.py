@@ -35,22 +35,20 @@ def begin(d):
 
 def progress(lines, mode):
     """(share done, what is happening), read from the runner's log."""
-    searches = sum(l.startswith('search ') for l in lines)
+    searches = sum(l.startswith('search: ') for l in lines)
     start = max([i for i, l in enumerate(lines) if l.startswith('part ')], default=None)
     lo, hi = 0.20, 0.95                                  # the slice of the bar that belongs to the current rib run
     k = [l for l in lines if l.startswith('  pattern')]
     if mode == 'weight':
-        lo = 0.40
-        if start is None and not k:
-            return 0.20 + 0.018 * min(searches, 10), f'Trying different weights, number {searches + 1}'
+        if start is None:
+            return 0.10 + 0.005 * min(searches, 19), f'Trying normal prints, number {searches + 1}'
     if k:
         if 'pattern ready' not in lines:
             n, m = map(int, re.match(r'\s*pattern\s+(\d+)/(\d+)', k[-1]).groups())
-            a = 0.38 if mode == 'weight' else 0.20       # lightest has already searched by now
-            return a + (0.40 - a) * n / m, f'Finding the best pattern, step {n} of {m}'
+            return 0.20 + 0.20 * n / m, f'Finding the best pattern, step {n} of {m}'
         lo = 0.40
     ends = [i for i, l in enumerate(lines) if re.match(r'\w+ method: safety', l)]
-    tries = 3 if mode in ('strength', 'toughness') else 2 if mode == 'weight' and k else 1
+    tries = 3 if mode in ('strength', 'toughness') else 1
     if tries > 1:                                        # several designs in a row, the best one is kept
         n = min(len(ends), tries - 1)
         lo, hi = (lo + (0.95 - lo) * (n + i) / tries for i in (0, 1))
@@ -65,7 +63,9 @@ def progress(lines, mode):
         if l.startswith('growing'):
             share, text = 0.07, 'Finding the load paths'
         elif m := re.match(r'\s*step\s+(\d+)/(\d+)', l):
-            share, text = 0.25 + 0.50 * int(m[1]) / int(m[2]), f'Growing ribs, step {m[1]} of {m[2]}'
+            share, text = 0.25 + (0.25 if mode == 'weight' else 0.50) * int(m[1]) / int(m[2]), f'Growing ribs, step {m[1]} of {m[2]}'
+        elif m := re.match(r'\s*polish\s+(\d+)/(\d+)', l):
+            share, text = 0.50 + 0.25 * int(m[1]) / int(m[2]), f'Trimming, step {m[1]} of {m[2]}'
         elif l.startswith('checking'):
             share, text = 0.77, 'Testing the finished ribs'
         elif l.startswith('comparing'):

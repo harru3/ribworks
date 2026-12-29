@@ -179,29 +179,68 @@ def shell_print(part, outer, fraction, h, fill=0.10):
     return w + (part - w) * gyroid_ratio(fill), w, t * h
 
 
+def lightest_plain(q, fos, log=print):
+    """The lightest ordinary print that reaches the safety factor. Tried from light to heavy: 2 to 22 walls with a 1.2 mm top
+    and bottom and 10% infill, or with a top and bottom as thick as the walls and 5, 10, 15 or 20% infill.
+    Returns (that print or None, the best safety factor seen)."""
+    check, best, u, ways, at = Breaking(q), 0.0, None, [], {}
+    sides, ends = _depth(q.part, (0, 1)), _depth(q.part, (2,))
+    layer = lambda mm, depth: np.clip(mm / q.h - depth + 1, 0, 1) * q.part
+    for n in (2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 18, 22):
+        t = n * LINE_MM
+        for top, fill in ((TOP_MM, 0.10), (t, 0.05), (t, 0.10), (t, 0.15), (t, 0.20)):
+            w = np.maximum(layer(t, sides), layer(top, ends))
+            full = float((w + (q.part - w) * fill).sum() / q.part.sum())
+            if full < 0.9:
+                ways.append((full * q.solid_g, n, top, fill, (top == TOP_MM, fill)))
+    for mass, n, top, fill, kind in sorted(ways):
+        if mass < at.get(kind, 0):                                   # far too weak just now: a little more plastic will not do
+            continue
+        w = np.maximum(layer(n * LINE_MM, sides), layer(top, ends))
+        q.solver.set_E(q.mat['E'] * (w + (q.part - w) * gyroid_ratio(fill)))
+        u = q.solver.solve_many([q.loads[i] for i in q.user], u, 1e-3, 600)
+        safe = 1 / max(float(check(v, w).max()) for v in u)
+        best, at[kind] = max(best, safe), mass * max(fos / safe, 1) ** 0.25
+        log(f"search: {n} walls, {fill:.0%} infill at {mass:.1f} g gives a safety factor of {safe:.1f}")
+        if safe >= fos:
+            return dict(walls=n, top_mm=round(top, 2), infill=fill, mass_g=round(mass, 1), safety=round(safe, 2)), best
+    return None, best
+
+
 class Breaking:
     """How close every voxel comes to breaking under one displacement field: 1 = breaks. Infill is taken never to break.
     A voxel that is only partly wall is judged as what it stands for, a thin layer on its outer side: the strain along the
-    layer is the voxel's, taken at the depth of the layer; the stress through it is what the voxel as a whole passes on."""
+    layer is the voxel's, taken at the depth of the layer; the stress through it is what the voxel as a whole passes on.
+    A thin rest of wall behind a fuller voxel is one piece with it: the two are averaged by how much of the voxel it fills, so
+    the answer does not jump when a wall grows a little (without this, slivers in inside corners looked like weak spots)."""
 
     def __init__(self, q):
         self.D, self.h, self.E, self.mat, self.sl = q.D, q.h, q.mat['E'], q.mat, q.sl
         self.on = (q.part & ~q.near).reshape(-1)
-        p, n = np.pad(q.part.astype(float), 2), 0
-        for o in np.ndindex(5, 5, 5):                    # outward direction: away from the plastic around the voxel
-            o = np.array(o) - 2
-            n = n - np.multiply.outer(o / max(o @ o, 1), p[tuple(slice(2 + a, 2 + a + m) for a, m in zip(o, q.part.shape))])
-        n = n.reshape(3, -1)
-        self.n = n / np.maximum(np.linalg.norm(n, axis=0), 1e-9)
+        self.shape, self.behind = q.part.shape, (q.part & ~q.skin).reshape(-1)
+        self.n = -self.toward(q.part.astype(float))      # outward: away from the plastic around the voxel
+        self.lost = np.linalg.norm(self.n, axis=0) < 0.5            # too deep inside to tell which way is out
 
-    def __call__(self, u, share, soft=0.0):
+    def toward(self, f):
+        """Direction in which the 5x5x5 neighbourhood of each voxel holds more of f."""
+        p, n = np.pad(f.reshape(self.shape), 2), 0
+        for o in np.ndindex(5, 5, 5):
+            o = np.array(o) - 2
+            n = n + np.multiply.outer(o / max(o @ o, 1), p[tuple(slice(2 + a, 2 + a + m) for a, m in zip(o, self.shape))])
+        return n.reshape(3, -1)
+
+    def __call__(self, u, share):
         w = np.asarray(share, float).reshape(-1)
         out, U = np.zeros(w.size), fem.gather(u, self.sl)
         full = self.on & (w >= 0.98)
         out[full] = opt.failure_terms(self.D @ fem.centroid_B(self.h) @ U[full].T * self.E, self.mat)[0]
         i = np.flatnonzero(self.on & (w > 0.02) & ~full)
         if len(i):
-            w, n, u, x = w[i], self.n[:, i], U[i], (0.5, 0.5, 0.5)
+            n, lost = self.n[:, i], self.lost[i]
+            if lost.any():                               # deep inside: a wall is thickest on its outer side
+                n = np.where(lost, self.toward(w)[:, i] + [[0], [0], [1e-6]], n)
+            n = n / np.linalg.norm(n, axis=0)
+            w, u, x = w[i], U[i], (0.5, 0.5, 0.5)
             far = (1 - w) / 2 / np.maximum(np.abs(n).max(0), 1e-9)
             e, B0 = fem.centroid_B(self.h) @ u.T, fem.centroid_B(self.h)
             mean = self.D @ e * w                        # stress the voxel passes on, relative to the solid modulus
@@ -215,6 +254,18 @@ class Breaking:
             jump = np.linalg.solve(A, gap[..., None])[..., 0]
             e = e + np.einsum('aik,ka->ik', N, jump)
             out[i] = opt.failure_terms(self.D @ e * self.E, self.mat)[0]
+            j = i[self.behind[i]]
+            if len(j):
+                at, v = np.array(np.unravel_index(j, self.shape)), np.asarray(share, float).reshape(-1)
+                more, worst = np.zeros(len(j), bool), np.zeros(len(j))
+                for a in range(3):
+                    for d in (-1, 1):
+                        b = at.copy(); b[a] = np.clip(b[a] + d, 0, self.shape[a] - 1)
+                        b = np.ravel_multi_index(tuple(b), self.shape)
+                        m = (v[b] > v[j]) & self.on[b]
+                        more |= m
+                        worst = np.where(m, np.maximum(worst, out[b]), worst)
+                out[j] = np.where(more, v[j] * out[j] + (1 - v[j]) * worst, out[j])
         return out
 
 
@@ -387,7 +438,7 @@ def run_job(path, voxel=None, iters=None, goal=None, out=None, log=print, **over
         rho = np.where(skin, np.clip(np.maximum(w.skin / h, least), 0, 1), w.field())
         x0 = np.where(skin, rho, np.where(core, np.clip((rho - 0.35) / 0.3, 0.02, 0.95), 0.0))
     check = Breaking(q)
-    light = opt.lightest(prob, n_it, float(job['fos']), check, log, job.get('polish_steps', 24)) if goal == 'light' else None
+    light = opt.lightest(prob, n_it, float(job['fos']), check, log, job.get('polish_steps', 24), x0=None if n_it else x0) if goal == 'light' else None
     rho = light if goal == 'light' else rho if job.get('pattern') and not n_it else opt.run(prob, n_it, goal, log, job.get('ramp', True), x0, job.get('skip'), job.get('update', 'mma'), job.get('move', 0.15)) if n_it else prob.smooth(x0)
     want = rf * part.sum()                              # hit the mass of the smooth mesh, not of the voxels
     n = want
@@ -407,7 +458,6 @@ def run_job(path, voxel=None, iters=None, goal=None, out=None, log=print, **over
     soft_ = max(opt.E_MIN, soft)
     us, c = flex(mat['E'] * np.where(part, soft_ + (1 - soft_) * solid, 0.0), every)
     _, cu = flex(infill(b + (1 - b) * frac), every)
-
 
     def peaks(disp, share):                              # how close each of the user's loads comes to breaking the part
         return [float(check(disp[i], share).max()) for i in user]

@@ -36,7 +36,7 @@ def test_thin_wall_layers_are_judged_too():
     from ribengine import fem
     part = np.zeros((14, 14, 8), bool); part[1:13, 1:13, 1:7] = True
     mat = dict(J.MATERIALS['PLA']); D = fem.d_matrix(mat['nu'], 1.0); h = 1.25
-    C = J.Breaking(SimpleNamespace(part=part, near=np.zeros_like(part), D=D, h=h, mat=mat, sl=fem._nslices(part.shape)))
+    C = J.Breaking(SimpleNamespace(part=part, skin=part, near=np.zeros_like(part), D=D, h=h, mat=mat, sl=fem._nslices(part.shape)))
     x = np.stack(np.meshgrid(*[np.arange(n + 1.) * h for n in part.shape], indexing='ij'))
     e, nu, mid = 1e-3, mat['nu'], (6, 6, 6)              # mid: a voxel in the middle of the top face, outward = +z
     share = lambda w: np.where(np.arange(8) == 6, w, 1.0) * part

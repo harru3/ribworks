@@ -72,6 +72,22 @@ def test_progress_moves_forward():
     assert progress(log[:6], 'stiffness')[1] == 'Growing ribs, step 1 of 16'
 
 
+def test_lightest_plain_print_passes_and_has_the_right_mass():
+    import json, pathlib
+    from types import SimpleNamespace
+    from ribengine import job as J
+    from ribtool.server import progress
+    q = J.prepare(pathlib.Path(__file__).parents[1] / 'examples' / 'bracket.json', 2.5, log=lambda s: None)
+    easy, _ = J.lightest_plain(q, 0.01, lambda s: None)
+    assert easy['walls'] == 2 and q.skin_g < easy['mass_g'] < q.solid_g
+    hard, best = J.lightest_plain(q, easy['safety'] * 1.01, lambda s: None)
+    assert hard is None or (hard['mass_g'] >= easy['mass_g'] and hard['safety'] >= easy['safety'])
+    assert J.lightest_plain(q, 1e6, lambda s: None)[0] is None and best > 0
+    log = ['detail 2 mm', 'search: 2 walls', 'search: 3 walls', 'part 80 g', 'growing ribs', '  step   1/40  x', '  step  40/40  x', '  polish  1/24  x', '  polish 24/24  x', 'checking the finished design', 'comparing with thicker shells']
+    seen = [progress(log[:n], 'weight')[0] for n in range(1, len(log) + 1)]
+    assert seen == sorted(seen) and 0 < seen[0] and seen[-1] < 1
+
+
 def test_second_copy_gets_its_own_port():
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from ribtool.server import start

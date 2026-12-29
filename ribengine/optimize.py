@@ -360,12 +360,13 @@ def run(prob, iters=45, goal='stiffness', log=print, ramp=True, x0=None, skip=No
     return prob.smooth(x)                                  # smooth field: trimming it thins ribs evenly
 
 
-def lightest(prob, iters, fos, check, log=print, polish=24, move=0.15):
+def lightest(prob, iters, fos, check, log=print, polish=24, move=0.15, x0=None):
     """The least plastic that keeps every spot at `fos` or better.
     1. Continuation: start as even grey with no penalty and raise it slowly, so struts can form before grey is punished. The
        weight follows the safety factor, and stress only pulls on the layout when a spot comes close to the limit.
     2. Polish: work on the printable design itself, moving its surfaces. Every try is checked for real; one that is no better
-       is taken back and the next is half as bold. The lightest try that passes is returned."""
+       is taken back and the next is half as bold, except that a lighter one that still passes is always taken.
+    The lightest try that passes is returned. With x0 (a finished design) only the polish runs."""
     x = np.maximum(np.where(prob.inner, prob.vmax, 0.0), prob.least)
     rate, last, push, low = move, None, 0.0, float(prob.least.sum() / prob.n) + 0.01
     for it in range(iters):
@@ -384,29 +385,35 @@ def lightest(prob, iters, fos, check, log=print, polish=24, move=0.15):
         last = peak
         log(f"  step {it + 1:3d}/{iters}  objective {peak:6.3f}  material {prob.vmax * 100:5.1f}% of the part")
         x = balance(prob, x, prob.chain(d), beta, rate)
-    field = prob.smooth(x)
+    field = prob.smooth(x) if x0 is None else x0.astype(float)
+    if x0 is not None:
+        prob.vmax = float(field[prob.inner].sum() / prob.n)
     prob.p, bold, best, kept = 1.0, 0.25, None, None
     n = prob.vmax * prob.n
     for it in range(polish):
         s, shift = surface_cut(prob, field, n)
         J, g = printed(prob, s, check)
         used, peak = float(s.sum()), fos * J
-        merit = used * peak ** 0.6                       # about the plastic it would need at the limit
-        if peak <= 1 and (kept is None or used < kept[0]):
+        merit = used * (peak ** 0.6 if peak < 1 else peak ** 2)      # about the plastic it would need at the limit; being light is no excuse
+        lighter = peak <= 1 and (kept is None or used < 0.999 * kept[0])
+        if lighter:
             kept = used, s
-        good = best is None or merit < best[0]
+        good = best is None or merit < best[0] or lighter
         log(f"  polish {it + 1:2d}/{polish}  safety {fos / peak:6.2f}  material {used / prob.n * 100:5.1f}%  {'kept' if good else 'taken back'}")
         if good:
             best, bold = (merit, field, used, peak, g, shift), min(1.3 * bold, 0.25)
         else:
             bold *= 0.5
+            if bold < 0.004:
+                break
         _, field, used, peak, g, shift = best
         edge = np.abs(field + shift - 0.5) < 0.3
         gain = np.where(prob.wall, -g, prob.filt(-g))
         ref = max(float(np.median(gain[edge & prob.inner])), 1e-12 * float(np.abs(gain).max()))
         turn = np.where(gain > 0, np.clip(0.5 * np.log(np.maximum(gain, 1e-300) / ref), -1, 1), -1.0)
         field = np.where(prob.inner, np.clip(field + shift + bold * np.where(prob.wall, turn, prob.filt(turn)), -0.5, 1.5), 0.0)
-        n = float(np.clip(used * np.clip((1.02 * peak) ** 0.5, 0.92, 1.08) ** max(bold / 0.25, 0.2), prob.least.sum() + 1, 0.95 * prob.n))
+        cut = np.clip((1.02 * peak) ** 0.5, 0.92, 1.08)
+        n = float(np.clip(used * cut ** (max(bold / 0.25, 0.2) if peak > 0.97 else max(bold / 0.25, 0.15)), prob.least.sum() + 1, 0.95 * prob.n))
     s = best[1]
     for _ in range(6):                                   # nothing passed yet: more of the best one until it does
         if kept:
